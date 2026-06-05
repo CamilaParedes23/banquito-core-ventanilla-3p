@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { ArrowLeft } from 'lucide-react';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
 import type { ClienteResponse } from '../../services/clienteService';
@@ -191,6 +192,13 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
   return (
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
+        <button
+          onClick={() => navigate('clientes-busqueda')}
+          className="flex items-center gap-2 text-[#0D1B4B] hover:text-[#1a2d6b] mb-4 transition-colors"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span className="font-medium">Volver</span>
+        </button>
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Ficha de Cliente</h1>
         <p className="text-gray-600">Información detallada del cliente</p>
       </div>

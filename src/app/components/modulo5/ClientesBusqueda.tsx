@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Search } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
 import type { ClienteResponse } from '../../services/clienteService';
@@ -13,6 +14,7 @@ interface ClientesBusquedaProps {
 }
 
 export default function ClientesBusqueda({ navigate }: ClientesBusquedaProps) {
+  const { hasRole } = useAuth();
   const [tipoId, setTipoId] = useState('CEDULA');
   const [numeroId, setNumeroId] = useState('');
   const [resultado, setResultado] = useState<ClienteResponse | null | undefined>(undefined);
@@ -121,6 +123,28 @@ export default function ClientesBusqueda({ navigate }: ClientesBusquedaProps) {
                   <p className="text-sm"><span className="font-medium">Email:</span> {resultado.email}</p>
                   <p className="text-sm"><span className="font-medium">Teléfono:</span> {resultado.telefonoMovil}</p>
                 </div>
+
+                {/* Gestión de Efectivo - Solo para CAJERO */}
+                {hasRole(['CAJERO']) && (
+                  <div className="mb-4">
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">Gestión de Efectivo</p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => navigate('deposito-cajero', String(resultado.id))}
+                        className="flex-1 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium"
+                      >
+                        Depósito
+                      </button>
+                      <button
+                        onClick={() => navigate('retiro-cajero', String(resultado.id))}
+                        className="flex-1 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium"
+                      >
+                        Retiro
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   onClick={() => navigate('cliente-ficha', String(resultado.id))}
                   className="w-full py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]"
