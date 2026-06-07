@@ -33,11 +33,11 @@ export default function ClienteNaturalLista({ navigate }: ClienteNaturalListaPro
   useEffect(() => { setPagina(1); }, [filters, porPagina]);
 
   const clientesFiltrados = clientes.filter(c => {
-    if (c.tipoCliente !== 'NATURAL') return false;
-    if (filters.estado && c.estado !== filters.estado) return false;
+    if (c.customerType !== 'NATURAL') return false;
+    if (filters.estado && c.status !== filters.estado) return false;
     if (filters.busqueda) {
       const q = filters.busqueda.toLowerCase();
-      return c.identificacion.includes(q) || getNombreCompleto(c).toLowerCase().includes(q);
+      return c.identification.includes(q) || getNombreCompleto(c).toLowerCase().includes(q);
     }
     return true;
   });
@@ -121,17 +121,17 @@ export default function ClienteNaturalLista({ navigate }: ClienteNaturalListaPro
               ) : (
                 clientesPagina.map((cliente) => (
                   <tr
-                    key={cliente.id}
-                    onClick={() => navigate('cliente-ficha', String(cliente.id))}
+                    key={cliente.customerUuid}
+                    onClick={() => navigate('cliente-ficha', cliente.customerUuid)}
                     className="hover:bg-[#0D1B4B]/5 cursor-pointer transition-colors"
                   >
                     <td className="py-3 px-4 text-sm font-mono font-medium text-gray-800">
-                      {cliente.identificacion}
+                      {cliente.identification}
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-800">{getNombreCompleto(cliente)}</td>
                     <td className="py-3 px-4 text-sm">
-                      <Badge className={estadoColor[String(cliente.estado)] || 'bg-gray-400'}>
-                        {String(cliente.estado)}
+                      <Badge className={estadoColor[cliente.status] || 'bg-gray-400'}>
+                        {cliente.status}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-sm">

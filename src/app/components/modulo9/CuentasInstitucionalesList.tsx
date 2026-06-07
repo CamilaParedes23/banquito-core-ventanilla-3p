@@ -26,6 +26,8 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
       case 'PASIVO': return 'bg-blue-600';
       case 'IMPUESTO': return 'bg-orange-600';
       case 'OPERATIVA': return 'bg-gray-600';
+      case 'ACTIVO': return 'bg-blue-600';
+      case 'GASTO': return 'bg-red-600';
       default: return 'bg-gray-600';
     }
   };
@@ -33,8 +35,8 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
   return (
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Cuentas Institucionales</h1>
-        <p className="text-gray-600">Cuentas contables del sistema</p>
+        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Cuentas Contables</h1>
+        <p className="text-gray-600">Plan de cuentas contables del sistema</p>
       </div>
 
       {error && (
@@ -57,7 +59,6 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
               <table className="w-full">
                 <thead>
                   <tr className="border-b">
-                    <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Número de cuenta</th>
                     <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Nombre</th>
                     <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Tipo</th>
                     <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Saldo Contable</th>
@@ -67,26 +68,25 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
                 <tbody>
                   {cuentas.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="text-center py-6 text-gray-500">
+                      <td colSpan={4} className="text-center py-6 text-gray-500">
                         No hay cuentas institucionales registradas
                       </td>
                     </tr>
                   ) : (
                     cuentas.map((cuenta) => (
-                      <tr key={cuenta.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm font-medium">{cuenta.numeroCuenta}</td>
-                        <td className="py-3 px-4 text-sm">{cuenta.nombre}</td>
+                      <tr key={cuenta.code} className="border-b hover:bg-gray-50">
+                        <td className="py-3 px-4 text-sm">{cuenta.name}</td>
                         <td className="py-3 px-4 text-sm">
-                          <Badge className={tipoBadgeColor(cuenta.tipoCuenta)}>
-                            {cuenta.tipoCuenta}
+                          <Badge className={tipoBadgeColor(cuenta.accountType)}>
+                            {cuenta.accountType}
                           </Badge>
                         </td>
                         <td className="py-3 px-4 text-sm font-medium">
-                          ${Number(cuenta.saldoContable).toFixed(2)}
+                          ${Number(cuenta.currentBalance).toFixed(2)}
                         </td>
                         <td className="py-3 px-4 text-sm">
-                          <Badge className={cuenta.estado === 'ACTIVA' ? 'bg-green-600' : 'bg-gray-400'}>
-                            {cuenta.estado}
+                          <Badge className={cuenta.status === 'ACTIVE' ? 'bg-green-600' : 'bg-gray-400'}>
+                            {cuenta.status}
                           </Badge>
                         </td>
                       </tr>

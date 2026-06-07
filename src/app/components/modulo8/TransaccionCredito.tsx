@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Alert, AlertDescription } from '../ui/alert';
+import { ArrowLeft } from 'lucide-react';
 import { TransaccionService, generarUuidTransaccion, type SubtipoTransaccionResponse } from '../../services/transaccionService';
 import { CuentaService } from '../../services/cuentaService';
 import { ClienteService } from '../../services/clienteService';
@@ -144,11 +145,11 @@ export default function TransaccionCredito({ navigate }: TransaccionCreditoProps
     const snapshotFormData = { ...formData };
     try {
       const resp = await TransaccionService.transferir({
-        uuidOperacion: generarUuidTransaccion() as any,
         cuentaOrigen: formData.cuentaOrigen.trim(),
         cuentaDestino: formData.cuentaDestino.trim(),
-        monto: Number(formData.monto) as any,
         codigoSubtipo: formData.subtipo,
+        monto: Number(formData.monto),
+        uuidOperacion: generarUuidTransaccion(),
         descripcion: formData.descripcion.trim() || undefined,
       });
 
@@ -164,7 +165,7 @@ export default function TransaccionCredito({ navigate }: TransaccionCreditoProps
         uuid,
       });
 
-      setFormData({ cuentaOrigen: '', cuentaDestino: '', subtipo: 'DEPOSITO_VENTANILLA', monto: '', descripcion: '' });
+      setFormData({ cuentaOrigen: '', cuentaDestino: '', subtipo: 'DEP_EFECTIVO', monto: '', descripcion: '' });
     } catch (err: any) {
       setErrorGeneral(
         err?.statusText || err?.message || 'No se pudo ejecutar el crédito. Verifique las cuentas e intente de nuevo.'
@@ -177,6 +178,13 @@ export default function TransaccionCredito({ navigate }: TransaccionCreditoProps
   return (
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
+        <button
+          onClick={() => navigate('clientes-busqueda')}
+          className="flex items-center gap-2 text-[#0D1B4B] hover:text-[#1a2d6b] mb-4 transition-colors"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span className="font-medium">Volver</span>
+        </button>
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Crédito Manual</h1>
         <p className="text-gray-600">Acreditar fondos en una cuenta</p>
       </div>

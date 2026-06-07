@@ -1,22 +1,25 @@
 import { get } from './apiClient';
 
 export interface CuentaInstitucionalResponse {
-  id: number;
-  numeroCuenta: string;
-  codigo: string;
-  nombre: string;
-  tipoCuenta: string;
-  saldoContable: number;
-  estado: string;
+  code: string;
+  name: string;
+  accountClass: string;
+  balanceNature: string;
+  accountType: string;
+  parentCode: string;
+  level: number;
+  allowsMovements: boolean;
+  currentBalance: number;
+  status: string;
 }
 
 export const CuentaInstitucionalService = {
   listar: () =>
-    get<CuentaInstitucionalResponse[]>('/cuentas-institucionales'),
+    get<CuentaInstitucionalResponse[]>('/accounting/chart-of-accounts'),
 
-  obtenerPorNumero: (numeroCuenta: string) =>
-    get<CuentaInstitucionalResponse>(`/cuentas-institucionales/${numeroCuenta}`),
+  obtenerPorNumero: (functionalCode: string) =>
+    get<CuentaInstitucionalResponse>(`/accounting/institutional-accounts/${functionalCode}`),
 
   obtenerPorCodigo: (codigo: string) =>
-    get<CuentaInstitucionalResponse>(`/cuentas-institucionales/codigo/${codigo}`),
+    get<CuentaInstitucionalResponse>(`/accounting/chart-of-accounts/${codigo}`),
 };

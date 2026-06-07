@@ -1,45 +1,54 @@
 import { get, post, patch } from './apiClient';
 export interface CuentaAperturaData {
-  clienteId: number;
-  sucursalId: number;
-  subtipoCuentaId: number;
-  permiteSobregiro?: boolean;
-  esFavoritaPagos?: boolean;
+  customerUuid: string;
+  identification: string;
+  holderName: string;
+  branchCode: string;
+  subtypeCode: string;
+  initialBalance: number;
+  favoritePaymentAccount?: boolean;
+  massPaymentMainAccount?: boolean;
+  accountPurpose?: string;
+  operationalAlias?: string;
 }
 
 export interface CuentaResponse {
-  id: number;
-  numeroCuenta: string;
-  clienteId: number;
-  sucursalId: number;
-  subtipoCuentaId: number;
-  estado: string;
-  saldoContable: number;
-  saldoDisponible: number;
-  permiteSobregiro: boolean;
-  limiteSobregiro: number;
-  esFavoritaPagos: boolean;
+  accountUuid: string;
+  accountNumber: string;
+  customerUuid: string;
+  identification: string;
+  holderName: string;
+  branchCode: string;
+  subtypeCode: string;
+  status: string;
+  accountingBalance: number;
+  availableBalance: number;
+  withheldAmount: number;
+  favoritePaymentAccount: boolean;
+  massPaymentMainAccount: boolean;
+  accountPurpose: string;
+  operationalAlias: string;
 }
 
 export interface SaldoResponse {
-  numeroCuenta: string;
-  estado: string;
-  saldoContable: number;
-  saldoDisponible: number;
-  permiteDebito: boolean;
+  accountNumber: string;
+  status: string;
+  accountingBalance: number;
+  availableBalance: number;
+  withheldAmount: number;
 }
 
 export interface CambioEstadoData {
-  nuevoEstado: 'ACTIVA' | 'INACTIVA' | 'BLOQUEADA' | 'SUSPENDIDA';
-  motivoCambio: string;
-  usuarioCoreId: number;
+  status: string;
+  reason: string;
+  userCoreUuid?: string;
 }
 
 export interface BloqueoData {
-  montoBloqueado: number;
-  motivo: 'JUDICIAL' | 'PREVIO_PAGO' | 'GARANTIA';
-  referenciaExterna?: string;
-  usuarioCoreId: number;
+  amount: number;
+  reason: string;
+  orderingAuthority?: string;
+  userCoreUuid?: string;
 }
 
 export interface MovimientoResponse {
@@ -53,30 +62,30 @@ export interface MovimientoResponse {
 }
 
 export const CuentaService = {
-  listar: () =>
-    get<CuentaResponse[]>('/cuentas'),
+  listarTodas: (status?: string) =>
+    get<CuentaResponse[]>(status ? `/accounts/all?status=${status}` : '/accounts/all'),
+
+  listarPorCliente: (customerUuid: string, status?: string) =>
+    get<CuentaResponse[]>(status ? `/accounts/by-customer/${customerUuid}?status=${status}` : `/accounts/by-customer/${customerUuid}`),
 
   abrir: (data: CuentaAperturaData) =>
-    post<CuentaResponse>('/cuentas', data),
-
-  obtenerPorId: (id: number) =>
-    get<CuentaResponse>(`/cuentas/${id}`),
+    post<CuentaResponse>('/accounts', data),
 
   obtenerPorNumero: (numeroCuenta: string) =>
-    get<CuentaResponse>(`/cuentas/numero/${numeroCuenta}`),
+    get<CuentaResponse>(`/accounts/${numeroCuenta}`),
 
   obtenerSaldo: (numeroCuenta: string) =>
-    get<SaldoResponse>(`/cuentas/numero/${numeroCuenta}/saldo`),
+    get<SaldoResponse>(`/accounts/${numeroCuenta}/balance`),
 
-  cambiarEstado: (id: number, data: CambioEstadoData) =>
-    patch<CuentaResponse>(`/cuentas/${id}/estado`, data),
+  cambiarEstado: (numeroCuenta: string, data: CambioEstadoData) =>
+    patch<CuentaResponse>(`/accounts/${numeroCuenta}/status`, data),
 
-  crearBloqueo: (id: number, data: BloqueoData) =>
-    post<void>(`/cuentas/${id}/bloqueos`, data),
+  crearBloqueo: (numeroCuenta: string, data: BloqueoData) =>
+    post<void>(`/accounts/${numeroCuenta}/blocks`, data),
 
-  liberarBloqueo: (bloqueoId: number) =>
-    patch<void>(`/cuentas/bloqueos/${bloqueoId}/liberar`, {}),
+  liberarBloqueo: (numeroCuenta: string, bloqueoUuid: string) =>
+    patch<void>(`/accounts/${numeroCuenta}/blocks/${bloqueoUuid}/release`, {}),
 
   obtenerMovimientos: (numeroCuenta: string) =>
-    get<MovimientoResponse[]>(`/transacciones/cuenta/${numeroCuenta}`),
+    get<MovimientoResponse[]>(`/accounts/${numeroCuenta}/transactions`),
 };

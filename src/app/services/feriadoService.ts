@@ -1,35 +1,42 @@
-import { get, post } from './apiClient';
+import { get, post, patch } from './apiClient';
 
 export interface FeriadoResponse {
-  fechaFeriado: string;
-  nombre: string;
-  esFinSemana: boolean;
-  estado: string;
+  holidayDate: string;
+  name: string;
+  weekend: boolean;
+  status: string;
 }
 
 export interface FeriadoRequest {
-  fecha: string;
-  nombre: string;
-  estado?: string;
+  holidayDate: string;
+  name: string;
+  weekend?: boolean;
 }
 
 export interface DiaHabilResponse {
-  fechaConsulta: string;
-  siguienteDiaHabil: string;
-  diasCalculados: number;
-  mensaje: string;
+  date: string;
+  holiday: boolean;
+  weekend: boolean;
+  businessDay: boolean;
+  description: string;
 }
 
 export const FeriadoService = {
-  listar: () =>
-    get<FeriadoResponse[]>('/feriados'),
+  listar: (status?: string) =>
+    get<FeriadoResponse[]>(status ? `/admin/holidays?status=${status}` : '/admin/holidays'),
 
   obtenerPorFecha: (fecha: string) =>
-    get<FeriadoResponse>(`/feriados/${fecha}`),
+    get<FeriadoResponse>(`/admin/holidays/${fecha}`),
+
+  obtenerDiaHabil: (fecha: string) =>
+    get<DiaHabilResponse>(`/admin/business-calendar/${fecha}`),
 
   obtenerSiguienteDiaHabil: (fecha: string) =>
-    get<DiaHabilResponse>('/feriados/siguiente-dia-habil', { fecha }),
+    get<DiaHabilResponse>(`/admin/business-calendar/${fecha}/next-business-day`),
 
   crear: (request: FeriadoRequest) =>
-    post<FeriadoResponse>('/feriados', request),
+    post<FeriadoResponse>('/admin/holidays', request),
+
+  cambiarEstado: (fecha: string, status: string) =>
+    patch<FeriadoResponse>(`/admin/holidays/${fecha}/status`, { status }),
 };

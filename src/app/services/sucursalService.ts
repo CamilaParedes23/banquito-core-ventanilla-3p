@@ -1,38 +1,39 @@
-import { get, post, put } from './apiClient';
+import { get, post, put, patch } from './apiClient';
 
 export interface SucursalResponse {
-  id: number;
-  codigoSucursal: string;
-  nombre: string;
-  ciudad: string;
-  direccion?: string;
-  estado: string;
+  branchUuid: string;
+  code: string;
+  name: string;
+  city: string;
+  address?: string;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface SucursalRequest {
-  codigoSucursal: string;
-  nombre: string;
-  ciudad: string;
-  direccion?: string;
-  estado?: string;
+  code: string;
+  name: string;
+  city: string;
+  address?: string;
 }
 
 export const SucursalService = {
-  listar: () =>
-    get<SucursalResponse[]>('/sucursales'),
+  listar: (status?: string) =>
+    get<SucursalResponse[]>(status ? `/admin/branches?status=${status}` : '/admin/branches'),
 
   listarActivas: () =>
-    get<SucursalResponse[]>('/sucursales/activas'),
+    get<SucursalResponse[]>('/admin/branches?status=ACTIVA'),
 
-  obtenerPorId: (id: number) =>
-    get<SucursalResponse>(`/sucursales/${id}`),
-
-  obtenerPorCodigo: (codigo: string) =>
-    get<SucursalResponse>(`/sucursales/codigo/${codigo}`),
+  obtenerPorCodigo: (code: string) =>
+    get<SucursalResponse>(`/admin/branches/${code}`),
 
   crear: (data: SucursalRequest) =>
-    post<SucursalResponse>('/sucursales', data),
+    post<SucursalResponse>('/admin/branches', data),
 
-  actualizar: (id: number, data: SucursalRequest) =>
-    put<SucursalResponse>(`/sucursales/${id}`, data),
+  actualizar: (code: string, data: SucursalRequest) =>
+    patch<SucursalResponse>(`/admin/branches/${code}`, data),
+
+  cambiarEstado: (code: string, status: string) =>
+    patch<SucursalResponse>(`/admin/branches/${code}/status`, { status }),
 };

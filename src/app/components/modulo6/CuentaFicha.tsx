@@ -12,7 +12,7 @@ import { ClienteService, getNombreCompleto } from '../../services/clienteService
 import { SucursalService } from '../../services/sucursalService';
 import type { CuentaResponse, SaldoResponse, CambioEstadoData, BloqueoData } from '../../services/cuentaService';
 import type { MovimientoCuentaResponse } from '../../services/transaccionService';
-import type { ClienteResponse } from '../../services/clienteService';
+import type { ClienteDetalleResponse } from '../../services/clienteService';
 import type { SucursalResponse } from '../../services/sucursalService';
 import { useAuth } from '../../context/AuthContext';
 
@@ -29,18 +29,18 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
   const [loading, setLoading] = useState(true);
   const [loadingMovimientos, setLoadingMovimientos] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cliente, setCliente] = useState<ClienteResponse | null>(null);
+  const [cliente, setCliente] = useState<ClienteDetalleResponse | null>(null);
   const [sucursal, setSucursal] = useState<SucursalResponse | null>(null);
   const [showEstadoModal, setShowEstadoModal] = useState(false);
   const [showBloqueoModal, setShowBloqueoModal] = useState(false);
   const [estadoFormData, setEstadoFormData] = useState({
-    nuevoEstado: '' as 'ACTIVA' | 'INACTIVA' | 'BLOQUEADA' | 'SUSPENDIDA',
-    motivoCambio: '',
+    status: '' as 'ACTIVA' | 'INACTIVA' | 'BLOQUEADA' | 'SUSPENDIDA',
+    reason: '',
   });
   const [bloqueoFormData, setBloqueoFormData] = useState({
-    montoBloqueado: '',
-    motivo: 'PREVIO_PAGO' as 'JUDICIAL' | 'PREVIO_PAGO' | 'GARANTIA',
-    referenciaExterna: '',
+    amount: '',
+    reason: '',
+    orderingAuthority: '',
   });
   const [submitting, setSubmitting] = useState(false);
   const [formErrores, setFormErrores] = useState<Record<string, string>>({});
@@ -70,13 +70,13 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
         setCuenta(cuentaData);
         setSaldo(saldoData);
         cargarMovimientos(numeroCuenta);
-        if (cuentaData.clienteId) {
-          ClienteService.obtenerPorId(cuentaData.clienteId)
+        if (cuentaData.customerUuid) {
+          ClienteService.obtenerPorUuid(cuentaData.customerUuid)
             .then(setCliente)
             .catch(() => {});
         }
-        if (cuentaData.sucursalId) {
-          SucursalService.obtenerPorId(cuentaData.sucursalId)
+        if (cuentaData.branchCode) {
+          SucursalService.obtenerPorCodigo(cuentaData.branchCode)
             .then(setSucursal)
             .catch(() => {});
         }
@@ -109,17 +109,17 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     );
   }
 
-  const saldoContable = saldo ? Number(saldo.saldoContable) : Number(cuenta.saldoContable);
-  const saldoDisponible = saldo ? Number(saldo.saldoDisponible) : Number(cuenta.saldoDisponible);
-  const totalBloqueado = saldoContable - saldoDisponible;
+  const saldoContable = saldo ? Number(saldo.accountingBalance) : Number(cuenta.accountingBalance);
+  const saldoDisponible = saldo ? Number(saldo.availableBalance) : Number(cuenta.availableBalance);
+  const totalBloqueado = saldo ? Number(saldo.withheldAmount) : (saldoContable - saldoDisponible);
 
   const handleAbrirEstadoModal = () => {
     if (!cuenta) return;
     const opciones = ['ACTIVA', 'INACTIVA', 'BLOQUEADA', 'SUSPENDIDA'] as const;
-    const siguiente = opciones.find(e => e !== cuenta.estado) || 'INACTIVA';
+    const siguiente = opciones.find(e => e !== cuenta.status) || 'INACTIVA';
     setEstadoFormData({
-      nuevoEstado: siguiente,
-      motivoCambio: '',
+      status: siguiente,
+      reason: '',
     });
     setFormErrores({});
     setShowEstadoModal(true);
@@ -129,7 +129,7 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     if (!cuenta) return;
 
     const nuevosErrores: Record<string, string> = {};
-    if (!estadoFormData.motivoCambio.trim()) nuevosErrores.motivoCambio = 'El motivo es obligatorio.';
+    if (!estadoFormData.reason.trim()) nuevosErrores.reason = 'El motivo es obligatorio.';
 
     if (Object.keys(nuevosErrores).length > 0) {
       setFormErrores(nuevosErrores);
@@ -139,11 +139,10 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     setSubmitting(true);
     try {
       const data: CambioEstadoData = {
-        nuevoEstado: estadoFormData.nuevoEstado,
-        motivoCambio: estadoFormData.motivoCambio.trim(),
-        usuarioCoreId: typeof user?.id === 'number' ? user.id : parseInt(user?.id || '1'),
+        status: estadoFormData.status,
+        reason: estadoFormData.reason.trim(),
       };
-      const actualizada = await CuentaService.cambiarEstado(cuenta.id, data);
+      const actualizada = await CuentaService.cambiarEstado(cuenta.accountNumber, data);
       setCuenta(actualizada);
       setShowEstadoModal(false);
       if (numeroCuenta) {
@@ -159,9 +158,9 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
 
   const handleAbrirBloqueoModal = () => {
     setBloqueoFormData({
-      montoBloqueado: '',
-      motivo: 'PREVIO_PAGO',
-      referenciaExterna: '',
+      amount: '',
+      reason: '',
+      orderingAuthority: '',
     });
     setFormErrores({});
     setShowBloqueoModal(true);
@@ -171,10 +170,11 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     if (!cuenta) return;
 
     const nuevosErrores: Record<string, string> = {};
-    if (!bloqueoFormData.montoBloqueado.trim()) nuevosErrores.montoBloqueado = 'El monto es obligatorio.';
-    else if (isNaN(Number(bloqueoFormData.montoBloqueado)) || Number(bloqueoFormData.montoBloqueado) <= 0) {
-      nuevosErrores.montoBloqueado = 'Ingrese un monto válido mayor a 0.';
+    if (!bloqueoFormData.amount.trim()) nuevosErrores.amount = 'El monto es obligatorio.';
+    else if (isNaN(Number(bloqueoFormData.amount)) || Number(bloqueoFormData.amount) <= 0) {
+      nuevosErrores.amount = 'Ingrese un monto válido mayor a 0.';
     }
+    if (!bloqueoFormData.reason.trim()) nuevosErrores.reason = 'El motivo es obligatorio.';
 
     if (Object.keys(nuevosErrores).length > 0) {
       setFormErrores(nuevosErrores);
@@ -184,12 +184,11 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     setSubmitting(true);
     try {
       const data: BloqueoData = {
-        montoBloqueado: Number(bloqueoFormData.montoBloqueado),
-        motivo: bloqueoFormData.motivo,
-        referenciaExterna: bloqueoFormData.referenciaExterna.trim() || undefined,
-        usuarioCoreId: typeof user?.id === 'number' ? user.id : parseInt(user?.id || '1'),
+        amount: Number(bloqueoFormData.amount),
+        reason: bloqueoFormData.reason.trim(),
+        orderingAuthority: bloqueoFormData.orderingAuthority.trim() || undefined,
       };
-      await CuentaService.crearBloqueo(cuenta.id, data);
+      await CuentaService.crearBloqueo(cuenta.accountNumber, data);
       setShowBloqueoModal(false);
       if (numeroCuenta) {
         const saldoData = await CuentaService.obtenerSaldo(numeroCuenta);
@@ -206,18 +205,18 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Ficha de Cuenta</h1>
-        <p className="text-gray-600">Información detallada de la cuenta {cuenta.numeroCuenta}</p>
+        <p className="text-gray-600">Información detallada de la cuenta {cuenta.accountNumber}</p>
       </div>
 
       <Card className="mb-6">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-2xl text-[#0D1B4B]">Cuenta {cuenta.numeroCuenta}</CardTitle>
-              <p className="text-gray-600 mt-1">Cliente: {cliente ? getNombreCompleto(cliente) : 'Cargando...'} | Sucursal: {sucursal?.nombre || 'Cargando...'}</p>
+              <CardTitle className="text-2xl text-[#0D1B4B]">Cuenta {cuenta.accountNumber}</CardTitle>
+              <p className="text-gray-600 mt-1">Cliente: {cliente ? getNombreCompleto(cliente) : 'Cargando...'} | Sucursal: {sucursal?.name || 'Cargando...'}</p>
             </div>
-            <Badge className={String(cuenta.estado) === 'ACTIVA' ? 'bg-green-600' : 'bg-orange-600'}>
-              {String(cuenta.estado)}
+            <Badge className={cuenta.status === 'ACTIVE' ? 'bg-green-600' : 'bg-orange-600'}>
+              {cuenta.status}
             </Badge>
           </div>
         </CardHeader>
@@ -270,25 +269,13 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
             <CardContent>
               <div className="grid grid-cols-2 gap-6 mb-6">
                 <div>
-                  <p className="text-sm text-gray-600 mb-1">Permite Sobregiro</p>
-                  <p className="font-medium">{cuenta.permiteSobregiro ? 'Sí' : 'No'}</p>
-                </div>
-                {cuenta.permiteSobregiro && (
-                  <div>
-                    <p className="text-sm text-gray-600 mb-1">Límite de Sobregiro</p>
-                    <p className="font-medium">${Number(cuenta.limiteSobregiro).toFixed(2)}</p>
-                  </div>
-                )}
-                <div>
                   <p className="text-sm text-gray-600 mb-1">Cuenta Favorita Pagos</p>
-                  <p className="font-medium">{cuenta.esFavoritaPagos ? 'Sí' : 'No'}</p>
+                  <p className="font-medium">{cuenta.favoritePaymentAccount ? 'Sí' : 'No'}</p>
                 </div>
-                {saldo && (
-                  <div>
-                    <p className="text-sm text-gray-600 mb-1">Permite Débito</p>
-                    <p className="font-medium">{saldo.permiteDebito ? 'Sí' : 'No'}</p>
-                  </div>
-                )}
+                <div>
+                  <p className="text-sm text-gray-600 mb-1">Cuenta Matriz Pagos</p>
+                  <p className="font-medium">{cuenta.massPaymentMainAccount ? 'Sí' : 'No'}</p>
+                </div>
               </div>
               <div className="flex gap-4">
                 <button onClick={handleAbrirEstadoModal} className="px-6 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
@@ -328,22 +315,22 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
                     </thead>
                     <tbody>
                       {movimientos.map((mov) => (
-                        <tr key={mov.uuidTransaccion} className="border-b hover:bg-gray-50">
+                        <tr key={mov.transactionUuid} className="border-b hover:bg-gray-50">
                           <td className="py-3 px-4 text-sm">
-                            {new Date(mov.fechaTransaccion).toLocaleString('es-EC')}
+                            {new Date(mov.timestamp).toLocaleString('es-EC')}
                           </td>
                           <td className="py-3 px-4 text-sm">
-                            <span className={mov.tipoMovimiento === 'DEBITO' ? 'text-red-600 font-medium' : 'text-green-600 font-medium'}>
-                              {mov.tipoMovimiento}
+                            <span className={mov.movementType === 'DEBIT' ? 'text-red-600 font-medium' : 'text-green-600 font-medium'}>
+                              {mov.movementType}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-sm font-medium">
-                            ${Number(mov.monto).toFixed(2)}
+                            ${Number(mov.amount).toFixed(2)}
                           </td>
                           <td className="py-3 px-4 text-sm">
-                            ${Number(mov.saldoResultante).toFixed(2)}
+                            ${Number(mov.resultingAccountingBalance).toFixed(2)}
                           </td>
-                          <td className="py-3 px-4 text-sm text-gray-600">{mov.descripcion}</td>
+                          <td className="py-3 px-4 text-sm text-gray-600">{mov.subtypeCode}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -361,22 +348,22 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
           <DialogHeader>
             <DialogTitle className="text-[#0D1B4B]">Cambiar Estado de la Cuenta</DialogTitle>
             <DialogDescription>
-              Estado actual: <strong>{cuenta?.estado}</strong>
+              Estado actual: <strong>{cuenta?.status}</strong>
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div>
               <Label>Nuevo Estado *</Label>
               <select
-                value={estadoFormData.nuevoEstado}
+                value={estadoFormData.status}
                 onChange={(e) => {
-                  setEstadoFormData({ ...estadoFormData, nuevoEstado: e.target.value as any });
-                  setFormErrores((prev) => ({ ...prev, nuevoEstado: '' }));
+                  setEstadoFormData({ ...estadoFormData, status: e.target.value as any });
+                  setFormErrores((prev) => ({ ...prev, status: '' }));
                 }}
                 className="w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
               >
                 {['ACTIVA', 'INACTIVA', 'BLOQUEADA', 'SUSPENDIDA']
-                  .filter(e => e !== cuenta?.estado)
+                  .filter(e => e !== cuenta?.status)
                   .map(e => (
                     <option key={e} value={e}>{e}</option>
                   ))
@@ -385,31 +372,16 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
             </div>
             <div>
               <Label>Motivo del Cambio *</Label>
-              <select
-                value={estadoFormData.motivoCambio}
+              <Input
+                value={estadoFormData.reason}
                 onChange={(e) => {
-                  setEstadoFormData({ ...estadoFormData, motivoCambio: e.target.value });
-                  setFormErrores((prev) => ({ ...prev, motivoCambio: '' }));
+                  setEstadoFormData({ ...estadoFormData, reason: e.target.value });
+                  setFormErrores((prev) => ({ ...prev, reason: '' }));
                 }}
-                disabled={!estadoFormData.nuevoEstado}
-                className={`w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40 disabled:bg-gray-100 disabled:cursor-not-allowed ${formErrores.motivoCambio ? 'border-red-400' : ''}`}
-              >
-                <option value="">Seleccione un motivo...</option>
-                {estadoFormData.nuevoEstado === 'BLOQUEADA' && (
-                  <option value="RETENCION_JUDICIAL_ADMINISTRATIVA">Retención Judicial o Administrativa</option>
-                )}
-                {estadoFormData.nuevoEstado === 'SUSPENDIDA' && (
-                  <option value="SOSPECHA_FRAUDE">Sospecha de Fraude en el Producto</option>
-                )}
-                {(estadoFormData.nuevoEstado === 'ACTIVA' || estadoFormData.nuevoEstado === 'INACTIVA') && (
-                  <>
-                    <option value="ACTUALIZACION_DATOS">Actualización de datos del cliente</option>
-                    <option value="REGULARIZACION_SALDO">Regularización de saldo</option>
-                    <option value="SOLICITUD_TITULAR">Solicitud formal del titular</option>
-                  </>
-                )}
-              </select>
-              {formErrores.motivoCambio && <p className="text-xs text-red-600 mt-1">{formErrores.motivoCambio}</p>}
+                placeholder="Ingrese el motivo del cambio de estado"
+                className={`mt-2 ${formErrores.reason ? 'border-red-400' : ''}`}
+              />
+              {formErrores.reason && <p className="text-xs text-red-600 mt-1">{formErrores.reason}</p>}
             </div>
             {formErrores.general && <p className="text-xs text-red-600 mt-2">{formErrores.general}</p>}
           </div>
@@ -446,42 +418,40 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
               <Label>Monto a Bloquear *</Label>
               <Input
                 type="number"
-                value={bloqueoFormData.montoBloqueado}
+                value={bloqueoFormData.amount}
                 onChange={(e) => {
-                  setBloqueoFormData({ ...bloqueoFormData, montoBloqueado: e.target.value });
-                  setFormErrores((prev) => ({ ...prev, montoBloqueado: '' }));
+                  setBloqueoFormData({ ...bloqueoFormData, amount: e.target.value });
+                  setFormErrores((prev) => ({ ...prev, amount: '' }));
                 }}
-                className={`mt-2 ${formErrores.montoBloqueado ? 'border-red-400' : ''}`}
+                className={`mt-2 ${formErrores.amount ? 'border-red-400' : ''}`}
                 placeholder="0.00"
                 step="0.01"
                 min="0"
               />
-              {formErrores.montoBloqueado && <p className="text-xs text-red-600 mt-1">{formErrores.montoBloqueado}</p>}
+              {formErrores.amount && <p className="text-xs text-red-600 mt-1">{formErrores.amount}</p>}
             </div>
             <div>
               <Label>Motivo del Bloqueo *</Label>
-              <select
-                value={bloqueoFormData.motivo}
+              <Input
+                value={bloqueoFormData.reason}
                 onChange={(e) => {
-                  setBloqueoFormData({ ...bloqueoFormData, motivo: e.target.value as any });
-                  setFormErrores((prev) => ({ ...prev, motivo: '' }));
+                  setBloqueoFormData({ ...bloqueoFormData, reason: e.target.value });
+                  setFormErrores((prev) => ({ ...prev, reason: '' }));
                 }}
-                className="w-full mt-2 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
-              >
-                <option value="PREVIO_PAGO">Previo a Pago</option>
-                <option value="JUDICIAL">Judicial</option>
-                <option value="GARANTIA">Garantía</option>
-              </select>
+                className={`mt-2 ${formErrores.reason ? 'border-red-400' : ''}`}
+                placeholder="Ingrese el motivo del bloqueo"
+              />
+              {formErrores.reason && <p className="text-xs text-red-600 mt-1">{formErrores.reason}</p>}
             </div>
             <div>
-              <Label>Referencia Externa (Opcional)</Label>
+              <Label>Autoridad Ordenante (Opcional)</Label>
               <Input
-                value={bloqueoFormData.referenciaExterna}
+                value={bloqueoFormData.orderingAuthority}
                 onChange={(e) => {
-                  setBloqueoFormData({ ...bloqueoFormData, referenciaExterna: e.target.value });
+                  setBloqueoFormData({ ...bloqueoFormData, orderingAuthority: e.target.value });
                 }}
                 className="mt-2"
-                placeholder="Número de referencia externa"
+                placeholder="Autoridad que ordena el bloqueo"
               />
             </div>
             {formErrores.general && <p className="text-xs text-red-600 mt-2">{formErrores.general}</p>}

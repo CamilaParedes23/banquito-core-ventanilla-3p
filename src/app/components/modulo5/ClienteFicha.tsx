@@ -5,9 +5,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
+import { ArrowLeft } from 'lucide-react';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
-import type { ClienteResponse } from '../../services/clienteService';
+import type { ClienteDetalleResponse } from '../../services/clienteService';
 import type { CuentaResponse } from '../../services/cuentaService';
 import type { ClienteRequest } from '../../services/clienteService';
 import { useAuth } from '../../context/AuthContext';
@@ -19,7 +20,7 @@ interface ClienteFichaProps {
 
 export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps) {
   const { hasRole } = useAuth();
-  const [cliente, setCliente] = useState<ClienteResponse | null>(null);
+  const [cliente, setCliente] = useState<ClienteDetalleResponse | null>(null);
   const [cuentas, setCuentas] = useState<CuentaResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,13 +31,13 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
   const [infoTitle, setInfoTitle] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
   const [editFormData, setEditFormData] = useState({
-    nombres: '',
-    apellidos: '',
-    razonSocial: '',
-    fechaNacimiento: '',
+    names: '',
+    lastNames: '',
+    businessName: '',
+    birthDate: '',
     email: '',
-    telefonoMovil: '',
-    direccion: '',
+    mobilePhone: '',
+    address: '',
   });
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [editErrores, setEditErrores] = useState<Record<string, string>>({});
@@ -44,19 +45,17 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
 
   useEffect(() => {
     if (!clienteId) return;
-    const id = parseInt(clienteId, 10);
-    if (isNaN(id)) return;
 
     setLoading(true);
     setError(null);
 
     Promise.all([
-      ClienteService.obtenerPorId(id),
-      CuentaService.listar(),
+      ClienteService.obtenerPorUuid(clienteId),
+      CuentaService.listarPorCliente(clienteId),
     ])
-      .then(([clienteData, todasCuentas]) => {
+      .then(([clienteData, cuentasData]) => {
         setCliente(clienteData);
-        setCuentas(todasCuentas.filter(c => c.clienteId === id));
+        setCuentas(cuentasData);
       })
       .catch(err => setError(err.message || 'Error al cargar datos del cliente'))
       .finally(() => setLoading(false));
@@ -64,8 +63,8 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
 
   const handleCambiarEstadoClick = () => {
     if (!cliente) return;
-    const opciones = ['ACTIVO', 'INACTIVO', 'SUSPENDIDO'];
-    const siguiente = opciones.find(e => e !== cliente.estado) || 'INACTIVO';
+    const opciones = ['ACTIVE', 'INACTIVE', 'SUSPENDED'];
+    const siguiente = opciones.find(e => e !== cliente.status) || 'INACTIVE';
     setNuevoEstadoSeleccionado(siguiente);
     setShowConfirmStateChange(true);
   };
@@ -74,8 +73,8 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
     if (!cliente || !nuevoEstadoSeleccionado) return;
     setShowConfirmStateChange(false);
     try {
-      const response = await ClienteService.cambiarEstado(cliente.id, nuevoEstadoSeleccionado);
-      setCliente({ ...cliente, estado: response.estado || nuevoEstadoSeleccionado });
+      const response = await ClienteService.cambiarEstado(cliente.customerUuid, nuevoEstadoSeleccionado);
+      setCliente({ ...cliente, status: response.status || nuevoEstadoSeleccionado });
       setInfoTitle('Éxito');
       setInfoMessage(`Estado actualizado a ${nuevoEstadoSeleccionado}`);
       setShowInfoDialog(true);
@@ -191,6 +190,13 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
   return (
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
+        <button
+          onClick={() => navigate('clientes-busqueda')}
+          className="flex items-center gap-2 text-[#0D1B4B] hover:text-[#1a2d6b] mb-4 transition-colors"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span className="font-medium">Volver</span>
+        </button>
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Ficha de Cliente</h1>
         <p className="text-gray-600">Información detallada del cliente</p>
       </div>
@@ -201,14 +207,14 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
             <div>
               <CardTitle className="text-2xl text-[#0D1B4B]">{getNombreCompleto(cliente)}</CardTitle>
               <p className="text-gray-600 mt-1">
-                {cliente.tipoCliente === 'NATURAL' ? 'C.I' : 'RUC'}: {cliente.identificacion}
+                {cliente.identificationType}: {cliente.identification}
               </p>
             </div>
             <div className="flex gap-3">
-              <Badge variant="outline">{cliente.tipoCliente}</Badge>
-              <Badge variant="outline">{cliente.tipoIdentificacion}</Badge>
-              <Badge className={String(cliente.estado) === 'ACTIVO' ? 'bg-green-600' : 'bg-orange-600'}>
-                {String(cliente.estado)}
+              <Badge variant="outline">{cliente.customerType}</Badge>
+              <Badge variant="outline">{cliente.identificationType}</Badge>
+              <Badge className={cliente.status === 'ACTIVE' ? 'bg-green-600' : 'bg-orange-600'}>
+                {cliente.status}
               </Badge>
             </div>
           </div>
@@ -230,38 +236,68 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
               <div className="grid grid-cols-2 gap-6">
                 <div>
                   <p className="text-sm text-gray-600 mb-1">Identificación</p>
-                  <p className="font-medium">{cliente.identificacion}</p>
+                  <p className="font-medium">{cliente.identification}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-600 mb-1">Tipo de Identificación</p>
-                  <p className="font-medium">{cliente.tipoIdentificacion}</p>
+                  <p className="font-medium">{cliente.identificationType}</p>
                 </div>
                 <div>
                   <p className="text-sm text-gray-600 mb-1">Correo Electrónico</p>
                   <p className="font-medium">{cliente.email}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600 mb-1">Teléfono</p>
-                  <p className="font-medium">{cliente.telefonoMovil}</p>
+                  <p className="text-sm text-gray-600 mb-1">Teléfono Móvil</p>
+                  <p className="font-medium">{cliente.mobilePhone}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600 mb-1">Tipo de Cliente</p>
-                  <p className="font-medium">{cliente.tipoCliente}</p>
+                  <p className="text-sm text-gray-600 mb-1">Dirección</p>
+                  <p className="font-medium">{cliente.address}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-600 mb-1">Pagos Masivos</p>
-                  <p className="font-medium">{cliente.activoPagosMasivos ? 'Habilitado' : 'Deshabilitado'}</p>
+                  <p className="text-sm text-gray-600 mb-1">Estado</p>
+                  <p className="font-medium">{cliente.status}</p>
                 </div>
-              </div>
-              <div className="flex gap-4 mt-6">
-                {hasRole(['ADMIN_CORE']) && (
-                  <button type="button" onClick={handleEditarDatos} className="px-6 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]">
-                    Editar Datos
-                  </button>
+                {cliente.customerType === 'NATURAL' && cliente.naturalPerson && (
+                  <>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Nombres</p>
+                      <p className="font-medium">{cliente.naturalPerson.names}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Apellidos</p>
+                      <p className="font-medium">{cliente.naturalPerson.lastNames}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Fecha de Nacimiento</p>
+                      <p className="font-medium">{cliente.naturalPerson.birthDate}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Género</p>
+                      <p className="font-medium">{cliente.naturalPerson.gender}</p>
+                    </div>
+                  </>
                 )}
-                <button type="button" onClick={handleCambiarEstadoClick} className="px-6 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
-                  Cambiar Estado
-                </button>
+                {cliente.customerType === 'JURIDICO' && cliente.legalPerson && (
+                  <>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Razón Social</p>
+                      <p className="font-medium">{cliente.legalPerson.businessName}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Nombre Comercial</p>
+                      <p className="font-medium">{cliente.legalPerson.tradeName}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Fecha de Constitución</p>
+                      <p className="font-medium">{cliente.legalPerson.incorporationDate}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600 mb-1">Actividad Económica</p>
+                      <p className="font-medium">{cliente.legalPerson.economicActivity}</p>
+                    </div>
+                  </>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -292,7 +328,7 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
             <CardContent>
               {(() => {
                 const cuentasFiltradas = cuentas.filter(c =>
-                  busquedaCuenta.trim() === '' || c.numeroCuenta.includes(busquedaCuenta.trim())
+                  busquedaCuenta.trim() === '' || c.accountNumber.includes(busquedaCuenta.trim())
                 );
                 return cuentasFiltradas.length === 0 ? (
                   <p className="text-gray-500 py-4">
@@ -312,22 +348,22 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
                       </thead>
                       <tbody>
                         {cuentasFiltradas.map((cuenta) => (
-                          <tr key={cuenta.numeroCuenta} className="border-b hover:bg-gray-50">
-                            <td className="py-3 px-4 text-sm font-medium">{cuenta.numeroCuenta}</td>
+                          <tr key={cuenta.accountNumber} className="border-b hover:bg-gray-50">
+                            <td className="py-3 px-4 text-sm font-medium">{cuenta.accountNumber}</td>
                             <td className="py-3 px-4 text-sm">
-                              <Badge className={String(cuenta.estado) === 'ACTIVA' ? 'bg-green-600' : 'bg-orange-600'}>
-                                {String(cuenta.estado)}
+                              <Badge className={cuenta.status === 'ACTIVA' ? 'bg-green-600' : 'bg-orange-600'}>
+                                {cuenta.status}
                               </Badge>
                             </td>
                             <td className="py-3 px-4 text-sm font-medium">
-                              ${Number(cuenta.saldoContable).toFixed(2)}
+                              ${Number(cuenta.accountingBalance).toFixed(2)}
                             </td>
                             <td className="py-3 px-4 text-sm font-medium">
-                              ${Number(cuenta.saldoDisponible).toFixed(2)}
+                              ${Number(cuenta.availableBalance).toFixed(2)}
                             </td>
                             <td className="py-3 px-4 text-sm">
                               <button
-                                onClick={() => navigate('cuenta-ficha', cuenta.numeroCuenta)}
+                                onClick={() => navigate('cuenta-ficha', cuenta.accountNumber)}
                                 className="text-[#0D1B4B] hover:underline"
                               >
                                 Ver detalle

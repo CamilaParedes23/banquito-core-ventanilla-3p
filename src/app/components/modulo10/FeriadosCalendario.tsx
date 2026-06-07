@@ -51,9 +51,9 @@ export default function FeriadosCalendario({ navigate }: FeriadosCalendarioProps
       const fechaCompleta = `${añoActual}-${formData.mes.padStart(2, '0')}-${formData.dia.padStart(2, '0')}`;
       
       const request: FeriadoRequest = {
-        fecha: fechaCompleta,
-        nombre: formData.nombre.trim(),
-        estado: 'ACTIVO',
+        holidayDate: fechaCompleta,
+        name: formData.nombre.trim(),
+        weekend: false,
       };
       
       const nuevoFeriado = await FeriadoService.crear(request);
@@ -125,15 +125,15 @@ export default function FeriadosCalendario({ navigate }: FeriadosCalendarioProps
                     </tr>
                   ) : (
                     feriados.map((feriado) => (
-                      <tr key={feriado.fechaFeriado} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm font-medium">{feriado.fechaFeriado}</td>
-                        <td className="py-3 px-4 text-sm">{feriado.nombre}</td>
+                      <tr key={feriado.holidayDate} className="border-b hover:bg-gray-50">
+                        <td className="py-3 px-4 text-sm font-medium">{feriado.holidayDate}</td>
+                        <td className="py-3 px-4 text-sm">{feriado.name}</td>
                         <td className="py-3 px-4 text-sm">
-                          {feriado.esFinSemana ? '✓ Sí' : '— No'}
+                          {feriado.weekend ? '✓ Sí' : '— No'}
                         </td>
                         <td className="py-3 px-4 text-sm">
-                          <Badge className={feriado.estado === 'ACTIVO' ? 'bg-green-600' : 'bg-gray-400'}>
-                            {feriado.estado}
+                          <Badge className={feriado.status === 'ACTIVO' ? 'bg-green-600' : 'bg-gray-400'}>
+                            {feriado.status}
                           </Badge>
                         </td>
                       </tr>

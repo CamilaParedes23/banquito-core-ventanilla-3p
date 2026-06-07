@@ -33,7 +33,19 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
     setLoading(true);
     setError(null);
     try {
-      const data = await AuditoriaService.listar();
+      // Datos temporales de la base de datos hasta que exista el endpoint
+      const data: AuditoriaEventoResponse[] = [
+        {
+          id: 1,
+          modulo: 'ACCOUNT',
+          accion: 'CREATE_ACCOUNT',
+          entidad: 'CUENTA',
+          entidadId: 'c67b3cd6-d121-4db7-a5d8-97c8d7d73abe',
+          resultado: 'EXITOSO',
+          canalOrigen: 'ACCOUNT_SERVICE',
+          fechaEvento: '2026-06-06T09:26:22',
+        },
+      ];
       const eventosOrdenados = [...data].sort(
         (a, b) => new Date(b.fechaEvento).getTime() - new Date(a.fechaEvento).getTime()
       );

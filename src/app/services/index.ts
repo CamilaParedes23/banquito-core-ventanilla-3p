@@ -1,3 +1,4 @@
+export { AuthService } from './authService';
 export { ClienteService } from './clienteService';
 export { CuentaService } from './cuentaService';
 export { TransaccionService, generarUuidTransaccion, generarIdempotencyKey } from './transaccionService';
@@ -9,6 +10,7 @@ export { ParametroService } from './parametroService';
 export { AuditoriaService } from './auditoriaService';
 export { CuentaInstitucionalService } from './cuentaInstitucionalService';
 export { ApiError } from './apiClient';
+export type { LoginRequest, LoginResponse, UserSession } from './authService';
 export type { ClienteRequest, ClienteResponse, ClienteEstadoRequest } from './clienteService';
 export type { CuentaResponse, SaldoResponse, CambioEstadoData, BloqueoData, MovimientoResponse, CuentaAperturaData } from './cuentaService';
 export type { TransferenciaRequest, TransferenciaResponse, MovimientoCuentaResponse, TransaccionData, TransaccionResponse } from './transaccionService';
