@@ -3,17 +3,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ClienteService } from '../../services/clienteService';
-import type { ClienteRequest } from '../../services/clienteService';
+import type { ClienteJuridicoRequest } from '../../services/clienteService';
 import type { ClienteResponse } from '../../services/clienteService';
 
 interface ClienteJuridicoFormProps {
   navigate: (screen: string, id?: string) => void;
 }
 
-const SUBTIPO_MAP: Record<string, number> = {
-  PYME: 3,
-  GOBIERNO: 3,
-  CORPORATIVO: 4,
+const SUBTIPO_MAP: Record<string, string> = {
+  PYME: 'JUR_PYME',
+  GOBIERNO: 'JUR_PYME',
+  CORPORATIVO: 'JUR_CORPORATIVO',
 };
 
 export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormProps) {
@@ -79,13 +79,12 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
     setResultadosBusqueda([]);
     
     try {
-      const todosClientes = await ClienteService.listar();
-      const clientesNaturales = todosClientes.filter(c => 
-        c.tipoCliente === 'NATURAL' && 
-        c.identificacion.includes(busquedaCedula.trim())
-      );
-      setResultadosBusqueda(clientesNaturales);
+      const cliente = await ClienteService.obtenerPorIdentificacion(busquedaCedula.trim());
+      if (cliente.customerType === 'NATURAL') {
+        setResultadosBusqueda([cliente]);
+      }
     } catch (err) {
+      setResultadosBusqueda([]);
     } finally {
       setBuscandoRepresentante(false);
     }
@@ -93,7 +92,7 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
 
   const seleccionarRepresentante = (cliente: ClienteResponse) => {
     setRepresentanteSeleccionado(cliente);
-    setFormData({ ...formData, representanteLegalId: String(cliente.id) });
+    setFormData({ ...formData, representanteLegalId: cliente.customerUuid });
     setBusquedaCedula('');
     setResultadosBusqueda([]);
     setErrores((prev) => ({ ...prev, representanteLegal: '' }));
@@ -109,24 +108,22 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
 
     if (!validar()) return;
 
-    const request: ClienteRequest = {
-      subtipoClienteId: SUBTIPO_MAP[formData.segmento] ?? 3,
-      tipoCliente: 'JURIDICO',
-      tipoIdentificacion: 'RUC',
-      identificacion: formData.ruc.trim(),
-      razonSocial: formData.razonSocial.trim(),
-      fechaConstitucion: formData.fechaConstitucion || undefined,
-      representanteLegalId: parseInt(formData.representanteLegalId, 10),
+    const request: ClienteJuridicoRequest = {
+      subtypeCode: SUBTIPO_MAP[formData.segmento] ?? 'JUR_PYME',
+      identificationType: 'RUC',
+      identification: formData.ruc.trim(),
+      businessName: formData.razonSocial.trim(),
+      incorporationDate: formData.fechaConstitucion || '',
+      legalRepresentativeUuid: formData.representanteLegalId || undefined,
       email: formData.correo.trim(),
-      telefonoMovil: formData.telefono.trim(),
-      direccion: formData.direccion.trim(),
-      activoPagosMasivos: false,
+      mobilePhone: formData.telefono.trim(),
+      address: formData.direccion.trim(),
     };
 
     setGuardando(true);
     try {
-      const clienteCreado = await ClienteService.crear(request);
-      navigate('cliente-ficha', String(clienteCreado.id));
+      const clienteCreado = await ClienteService.crearJuridico(request);
+      navigate('cliente-ficha', clienteCreado.customerUuid);
     } catch (err: any) {
       setErrorGeneral(
         err?.statusText || err?.message || 'No se pudo crear el cliente jurídico. Verifique los datos e intente de nuevo.'
@@ -207,8 +204,8 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
                   <div className="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-md">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="font-medium text-sm">{representanteSeleccionado.nombres} {representanteSeleccionado.apellidos}</p>
-                        <p className="text-xs text-gray-600">Cédula: {representanteSeleccionado.identificacion}</p>
+                        <p className="font-medium text-sm">{representanteSeleccionado.displayName}</p>
+                        <p className="text-xs text-gray-600">Cédula: {representanteSeleccionado.identification}</p>
                       </div>
                       <button
                         type="button"
@@ -241,14 +238,14 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
                       <div className="mt-2 border rounded-md max-h-60 overflow-y-auto">
                         {resultadosBusqueda.map((cliente) => (
                           <div
-                            key={cliente.id}
+                            key={cliente.customerUuid}
                             onClick={() => seleccionarRepresentante(cliente)}
                             className="p-3 hover:bg-gray-100 cursor-pointer border-b last:border-b-0"
                           >
                             <div className="flex justify-between items-start">
                               <div>
-                                <p className="text-sm font-medium">{cliente.nombres} {cliente.apellidos}</p>
-                                <p className="text-xs text-gray-600">Cédula: {cliente.identificacion}</p>
+                                <p className="text-sm font-medium">{cliente.displayName}</p>
+                                <p className="text-xs text-gray-600">Cédula: {cliente.identification}</p>
                               </div>
                               <button
                                 type="button"

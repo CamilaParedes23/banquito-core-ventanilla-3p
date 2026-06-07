@@ -15,11 +15,11 @@ interface SucursalesListProps {
 }
 
 const SUCURSALES_FALLBACK: SucursalResponse[] = [
-  { id: 1, codigoSucursal: 'BQ-NORTE', nombre: 'Norte', ciudad: 'Quito', direccion: 'Av. Amazonas N12-34', estado: 'ACTIVA' },
-  { id: 2, codigoSucursal: 'BQ-SUR', nombre: 'Sur', ciudad: 'Quito', direccion: 'Av. Maldonado S5-67', estado: 'ACTIVA' },
-  { id: 3, codigoSucursal: 'BQ-CENTRO', nombre: 'Centro', ciudad: 'Quito', direccion: 'Calle García Moreno E4-56', estado: 'ACTIVA' },
-  { id: 4, codigoSucursal: 'BQ-VALLES', nombre: 'Valles', ciudad: 'Sangolquí', estado: 'ACTIVA' },
-  { id: 5, codigoSucursal: 'BQ-DIGITAL', nombre: 'Digital', ciudad: '', estado: 'ACTIVA' },
+  { branchUuid: '1', code: 'BQ-NORTE', name: 'Norte', city: 'Quito', address: 'Av. Amazonas N12-34', status: 'ACTIVA' },
+  { branchUuid: '2', code: 'BQ-SUR', name: 'Sur', city: 'Quito', address: 'Av. Maldonado S5-67', status: 'ACTIVA' },
+  { branchUuid: '3', code: 'BQ-CENTRO', name: 'Centro', city: 'Quito', address: 'Calle García Moreno E4-56', status: 'ACTIVA' },
+  { branchUuid: '4', code: 'BQ-VALLES', name: 'Valles', city: 'Sangolquí', status: 'ACTIVA' },
+  { branchUuid: '5', code: 'BQ-DIGITAL', name: 'Digital', city: '', status: 'ACTIVA' },
 ];
 
 export default function SucursalesList({ navigate }: SucursalesListProps) {
@@ -34,10 +34,10 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
   const [selectedSucursal, setSelectedSucursal] = useState<SucursalResponse | null>(null);
   const [sucursalToToggle, setSucursalToToggle] = useState<SucursalResponse | null>(null);
   const [formData, setFormData] = useState<SucursalRequest>({
-    codigoSucursal: '',
-    nombre: '',
-    ciudad: '',
-    direccion: '',
+    code: '',
+    name: '',
+    city: '',
+    address: '',
   });
   useEffect(() => {
     const cargarSucursales = async () => {
@@ -56,7 +56,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
     cargarSucursales();
   }, []);
   const handleCrear = async () => {
-    if (!formData.nombre || !formData.ciudad) {
+    if (!formData.name || !formData.city) {
       alert('Los campos Nombre y Ciudad son obligatorios.');
       return;
     }
@@ -66,7 +66,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
       const nueva = await SucursalService.crear(formData);
       setSucursales(prev => [...prev, nueva]);
       setShowModal(false);
-      setFormData({ codigoSucursal: '', nombre: '', ciudad: '', direccion: '' });
+      setFormData({ code: '', name: '', city: '', address: '' });
       setError(null);
     } catch (err: any) {
       alert(`Error al crear sucursal: ${err.message || 'Error desconocido'}`);
@@ -77,26 +77,26 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
   const handleEditar = (sucursal: SucursalResponse) => {
     setSelectedSucursal(sucursal);
     setFormData({
-      codigoSucursal: sucursal.codigoSucursal,
-      nombre: sucursal.nombre,
-      ciudad: sucursal.ciudad,
-      direccion: sucursal.direccion || '',
+      code: sucursal.code,
+      name: sucursal.name,
+      city: sucursal.city,
+      address: sucursal.address || '',
     });
     setShowEditModal(true);
   };
   const handleGuardarEdicion = async () => {
-    if (!selectedSucursal || !formData.nombre || !formData.ciudad) {
+    if (!selectedSucursal || !formData.name || !formData.city) {
       alert('Los campos Nombre y Ciudad son obligatorios.');
       return;
     }
 
     setSubmitting(true);
     try {
-      const actualizada = await SucursalService.actualizar(selectedSucursal.id, formData);
-      setSucursales(prev => prev.map(s => s.id === selectedSucursal.id ? actualizada : s));
+      const actualizada = await SucursalService.actualizar(selectedSucursal.code, formData);
+      setSucursales(prev => prev.map(s => s.branchUuid === selectedSucursal.branchUuid ? actualizada : s));
       setShowEditModal(false);
       setSelectedSucursal(null);
-      setFormData({ codigoSucursal: '', nombre: '', ciudad: '', direccion: '' });
+      setFormData({ code: '', name: '', city: '', address: '' });
       setError(null);
     } catch (err: any) {
       alert(`Error al actualizar sucursal: ${err.message || 'Error desconocido'}`);
@@ -111,20 +111,13 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
   const handleCambiarEstado = async () => {
     if (!sucursalToToggle) return;
 
-    const nuevoEstado = sucursalToToggle.estado === 'ACTIVA' ? 'INACTIVA' : 'ACTIVA';
+    const nuevoEstado = sucursalToToggle.status === 'ACTIVA' ? 'INACTIVA' : 'ACTIVA';
 
     setSubmitting(true);
     setShowConfirmModal(false);
     try {
-      const updateData: SucursalRequest = {
-        codigoSucursal: sucursalToToggle.codigoSucursal,
-        nombre: sucursalToToggle.nombre,
-        ciudad: sucursalToToggle.ciudad,
-        direccion: sucursalToToggle.direccion || '',
-        estado: nuevoEstado,
-      };
-      const actualizada = await SucursalService.actualizar(sucursalToToggle.id, updateData);
-      setSucursales(prev => prev.map(s => s.id === sucursalToToggle.id ? actualizada : s));
+      await SucursalService.cambiarEstado(sucursalToToggle.code, nuevoEstado);
+      setSucursales(prev => prev.map(s => s.branchUuid === sucursalToToggle.branchUuid ? { ...s, status: nuevoEstado } : s));
       setSucursalToToggle(null);
       setError(null);
     } catch (err: any) {
@@ -153,9 +146,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
             <CardTitle className="text-[#0D1B4B]">Listado de Sucursales</CardTitle>
             <button
               onClick={() => {
-                const maxId = sucursales.length > 0 ? Math.max(...sucursales.map(s => s.id)) : 0;
-                const siguienteCodigo = String(maxId + 1).padStart(3, '0');
-                setFormData({ codigoSucursal: siguienteCodigo, nombre: '', ciudad: '', direccion: '' });
+                setFormData({ code: '', name: '', city: '', address: '' });
                 setShowModal(true);
               }}
               className="px-6 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]"
@@ -181,14 +172,14 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
                 </thead>
                 <tbody>
                   {sucursales.map((sucursal) => (
-                    <tr key={sucursal.id} className="border-b hover:bg-gray-50">
-                      <td className="py-3 px-4 text-sm font-medium">{sucursal.codigoSucursal}</td>
-                      <td className="py-3 px-4 text-sm">{sucursal.nombre}</td>
+                    <tr key={sucursal.branchUuid} className="border-b hover:bg-gray-50">
+                      <td className="py-3 px-4 text-sm font-medium">{sucursal.code}</td>
+                      <td className="py-3 px-4 text-sm">{sucursal.name}</td>
                       <td className="py-3 px-4 text-sm">
-                        {sucursal.ciudad || <span className="text-gray-400">Sin sede física</span>}
+                        {sucursal.city || <span className="text-gray-400">Sin sede física</span>}
                       </td>
                       <td className="py-3 px-4 text-sm">
-                        <Badge className="bg-green-600">{sucursal.estado}</Badge>
+                        <Badge className={sucursal.status === 'ACTIVA' ? 'bg-green-600' : 'bg-red-600'}>{sucursal.status}</Badge>
                       </td>
                       <td className="py-3 px-4 text-sm">
                         {hasRole(['ADMIN_CORE']) && (
@@ -202,13 +193,13 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
                             <button
                               onClick={() => handleAbrirConfirmacionEstado(sucursal)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-                                sucursal.estado === 'ACTIVA'
+                                sucursal.status === 'ACTIVA'
                                   ? 'bg-red-100 text-red-700 hover:bg-red-200'
                                   : 'bg-green-100 text-green-700 hover:bg-green-200'
                               }`}
                               disabled={submitting}
                             >
-                              {sucursal.estado === 'ACTIVA' ? 'Desactivar' : 'Activar'}
+                              {sucursal.status === 'ACTIVA' ? 'Desactivar' : 'Activar'}
                             </button>
                           </div>
                         )}
@@ -235,11 +226,10 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
             <div>
               <Label>Código</Label>
               <Input
-                placeholder="Auto-incrementado"
+                placeholder="Ej: BQ-NORTE"
                 className="mt-2 text-gray-900"
-                value={formData.codigoSucursal}
-                onChange={(e) => setFormData({ ...formData, codigoSucursal: e.target.value })}
-                disabled
+                value={formData.code}
+                onChange={(e) => setFormData({ ...formData, code: e.target.value })}
               />
             </div>
             <div>
@@ -247,8 +237,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Ej: Matriz Quito"
                 className="mt-2"
-                value={formData.nombre}
-                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
             </div>
             <div>
@@ -256,8 +246,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Ej: Quito"
                 className="mt-2"
-                value={formData.ciudad}
-                onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
               />
             </div>
             <div>
@@ -265,8 +255,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Dirección completa"
                 className="mt-2"
-                value={formData.direccion || ''}
-                onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
+                value={formData.address || ''}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               />
             </div>
           </div>
@@ -294,12 +284,12 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-[#0D1B4B]">
-              {sucursalToToggle?.estado === 'ACTIVA' ? 'Desactivar Sucursal' : 'Activar Sucursal'}
+              {sucursalToToggle?.status === 'ACTIVA' ? 'Desactivar Sucursal' : 'Activar Sucursal'}
             </DialogTitle>
             <DialogDescription className="text-gray-500">
-              {sucursalToToggle?.estado === 'ACTIVA'
-                ? `¿Estás seguro de que deseas desactivar la sucursal "${sucursalToToggle?.nombre}"? Esta acción impedirá que la sucursal realice operaciones.`
-                : `¿Estás seguro de que deseas activar la sucursal "${sucursalToToggle?.nombre}"? Esta acción permitirá que la sucursal realice operaciones nuevamente.`}
+              {sucursalToToggle?.status === 'ACTIVA'
+                ? `¿Estás seguro de que deseas desactivar la sucursal "${sucursalToToggle?.name}"? Esta acción impedirá que la sucursal realice operaciones.`
+                : `¿Estás seguro de que deseas activar la sucursal "${sucursalToToggle?.name}"? Esta acción permitirá que la sucursal realice operaciones nuevamente.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -316,9 +306,9 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
             <Button
               onClick={handleCambiarEstado}
               disabled={submitting}
-              className={sucursalToToggle?.estado === 'ACTIVA' ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'}
+              className={sucursalToToggle?.status === 'ACTIVA' ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'}
             >
-              {submitting ? 'Procesando...' : sucursalToToggle?.estado === 'ACTIVA' ? 'Desactivar' : 'Activar'}
+              {submitting ? 'Procesando...' : sucursalToToggle?.status === 'ACTIVA' ? 'Desactivar' : 'Activar'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -337,11 +327,10 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
             <div>
               <Label>Código</Label>
               <Input
-                placeholder="Auto-incrementado"
+                placeholder="Ej: BQ-NORTE"
                 className="mt-2 text-gray-900"
-                value={formData.codigoSucursal}
-                onChange={(e) => setFormData({ ...formData, codigoSucursal: e.target.value })}
-                disabled
+                value={formData.code}
+                onChange={(e) => setFormData({ ...formData, code: e.target.value })}
               />
             </div>
             <div>
@@ -349,8 +338,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Ej: Matriz Quito"
                 className="mt-2"
-                value={formData.nombre}
-                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
               />
             </div>
             <div>
@@ -358,8 +347,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Ej: Quito"
                 className="mt-2"
-                value={formData.ciudad}
-                onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
+                value={formData.city}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
               />
             </div>
             <div>
@@ -367,8 +356,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
               <Input
                 placeholder="Dirección completa"
                 className="mt-2"
-                value={formData.direccion || ''}
-                onChange={(e) => setFormData({ ...formData, direccion: e.target.value })}
+                value={formData.address || ''}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               />
             </div>
           </div>

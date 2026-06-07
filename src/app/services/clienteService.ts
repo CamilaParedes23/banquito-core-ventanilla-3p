@@ -1,84 +1,120 @@
 import { get, post, put, patch } from './apiClient';
-export interface ClienteRequest {
-  subtipoClienteId: number;
-  tipoCliente: 'NATURAL' | 'JURIDICO';
-  tipoIdentificacion: 'CEDULA' | 'PASAPORTE' | 'RUC';
-  identificacion: string;
-  nombres?: string;
-  apellidos?: string;
-  razonSocial?: string;
-  fechaNacimiento?: string;
-  fechaConstitucion?: string;
-  representanteLegalId?: number;
+export interface ClienteNaturalRequest {
+  subtypeCode: string;
+  identityUuid?: string;
+  identificationType: string;
+  identification: string;
   email: string;
-  telefonoMovil: string;
-  direccion: string;
-  latitud?: number;
-  longitud?: number;
-  activoPagosMasivos?: boolean;
+  mobilePhone: string;
+  address: string;
+  names: string;
+  lastNames: string;
+  birthDate: string;
+  gender?: string;
+  nationality?: string;
+}
+
+export interface ClienteJuridicoRequest {
+  subtypeCode: string;
+  identityUuid?: string;
+  identificationType: string;
+  identification: string;
+  email: string;
+  mobilePhone: string;
+  address: string;
+  businessName: string;
+  tradeName?: string;
+  incorporationDate: string;
+  economicActivity?: string;
+  legalRepresentativeUuid?: string;
+  legalRepresentativeIdentification?: string;
 }
 
 export interface ClienteResponse {
-  id: number;
-  subtipoClienteId: number;
-  tipoCliente: 'NATURAL' | 'JURIDICO';
-  tipoIdentificacion: string;
-  identificacion: string;
-  nombres?: string;
-  apellidos?: string;
-  razonSocial?: string;
-  nombreVisual?: string;
-  fechaNacimiento?: string;
-  fechaConstitucion?: string;
-  representanteLegalId?: number;
+  customerUuid: string;
+  customerType: 'NATURAL' | 'JURIDICO';
+  identificationType: string;
+  identification: string;
+  displayName: string;
+  status: string;
+  massPaymentsEnabled: boolean;
+}
+
+export interface ClienteDetalleResponse {
+  customerUuid: string;
+  identityUuid: string;
+  subtypeCode: string;
+  customerType: 'NATURAL' | 'JURIDICO';
+  identificationType: string;
+  identification: string;
   email: string;
-  telefonoMovil: string;
-  direccion?: string;
-  latitud?: number;
-  longitud?: number;
-  estado: string;
-  activoPagosMasivos: boolean;
+  mobilePhone: string;
+  address: string;
+  status: string;
+  massPaymentsEnabled: boolean;
+  registrationDate: string;
+  naturalPerson?: {
+    names: string;
+    lastNames: string;
+    birthDate: string;
+    gender: string;
+    nationality: string;
+  };
+  legalPerson?: {
+    businessName: string;
+    tradeName: string;
+    incorporationDate: string;
+    economicActivity: string;
+    legalRepresentativeUuid: string;
+    legalRepresentativeIdentification: string;
+  };
 }
 
 export interface ClienteEstadoRequest {
   estado: string;
 }
 
-export type ClienteNatural = ClienteRequest;
-export type ClienteJuridico = ClienteRequest;
+export type ClienteNatural = ClienteNaturalRequest;
+export type ClienteJuridico = ClienteJuridicoRequest;
 
-export function getNombreCompleto(cliente: ClienteResponse): string {
-  if (cliente.nombreVisual) {
-    return cliente.nombreVisual;
+export function getNombreCompleto(cliente: ClienteResponse | ClienteDetalleResponse): string {
+  if ('displayName' in cliente) {
+    return cliente.displayName || '';
   }
-  if (cliente.tipoCliente === 'NATURAL') {
-    return `${cliente.nombres || ''} ${cliente.apellidos || ''}`.trim();
+  if ('naturalPerson' in cliente && cliente.naturalPerson) {
+    return `${cliente.naturalPerson.names || ''} ${cliente.naturalPerson.lastNames || ''}`.trim();
   }
-  return cliente.razonSocial || '';
+  if ('legalPerson' in cliente && cliente.legalPerson) {
+    return cliente.legalPerson.businessName || '';
+  }
+  return '';
 }
-export type ClienteUpdateData = Partial<ClienteRequest>;
+export type ClienteUpdateData = Partial<ClienteNaturalRequest | ClienteJuridicoRequest>;
 
 export const ClienteService = {
   listar: () =>
-    get<ClienteResponse[]>('/clientes'),
+    get<ClienteResponse[]>('/customers/all'),
 
-  obtenerPorId: (id: number) =>
-    get<ClienteResponse>(`/clientes/${id}`),
+  obtenerPorUuid: (uuid: string) =>
+    get<ClienteDetalleResponse>(`/customers/${uuid}`),
 
   obtenerPorIdentificacion: (identificacion: string) =>
-    get<ClienteResponse>(`/clientes/identificacion/${identificacion}`),
+    get<ClienteResponse>(`/customers/by-identification/${identificacion}`),
 
-  crear: (data: ClienteRequest) =>
-    post<ClienteResponse>('/clientes', data),
+  crearNatural: (data: ClienteNaturalRequest) =>
+    post<ClienteResponse>('/customers/natural-persons', data),
 
-  cambiarEstado: (id: number, estado: string) =>
-    patch<ClienteResponse>(`/clientes/${id}/estado`, { estado }),
+  crearJuridico: (data: ClienteJuridicoRequest) =>
+    post<ClienteResponse>('/customers/legal-persons', data),
 
-  actualizar: (id: number, data: Partial<ClienteRequest>) =>
-    put<ClienteResponse>(`/clientes/${id}`, data),
+  cambiarEstado: (uuid: string, estado: string) =>
+    patch<ClienteDetalleResponse>(`/customers/${uuid}/status`, { estado }),
+
+  actualizar: (uuid: string, data: Partial<ClienteNaturalRequest | ClienteJuridicoRequest>) =>
+    patch<ClienteDetalleResponse>(`/customers/${uuid}`, data),
 
   validarEmpresaPagosMasivos: (ruc: string) =>
     get<{ ruc: string; esValida: boolean; mensaje: string; motivo?: string }>(
-      `/clientes/ruc/${ruc}/validacion-pagos-masivos`
+      `/customers/ruc/${ruc}/validate-mass-payments`
     ),
 };

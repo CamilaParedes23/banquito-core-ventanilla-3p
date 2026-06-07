@@ -1,34 +1,36 @@
-import { get, post, put } from './apiClient';
+import { get, post, patch } from './apiClient';
 
 export interface ParametroCoreResponse {
-  codigo: string;
-  nombre: string;
-  valorTexto: string;
-  tipoDato: 'NUMERICO' | 'HORA' | 'BOOLEANO' | 'CADENA' | 'FECHA';
-  descripcion: string;
+  code: string;
+  name: string;
+  value: string;
+  dataType: string;
+  description: string;
+  status: string;
 }
 
 export interface ParametroCoreRequest {
-  codigo: string;
-  nombre: string;
-  valor: string;
-  tipoDato: 'NUMERICO' | 'HORA' | 'BOOLEANO' | 'CADENA' | 'FECHA';
-  descripcion: string;
+  code: string;
+  name: string;
+  value: string;
+  dataType: string;
+  description: string;
+  status?: string;
 }
 
 export const ParametroService = {
-  listar: () =>
-    get<ParametroCoreResponse[]>('/parametros'),
+  listar: (status?: string) =>
+    get<ParametroCoreResponse[]>(status ? `/admin/parameters?status=${status}` : '/admin/parameters'),
 
   listarActivos: () =>
-    get<ParametroCoreResponse[]>('/parametros/activos'),
+    get<ParametroCoreResponse[]>('/admin/parameters?status=ACTIVO'),
 
-  obtenerPorCodigo: (codigo: string) =>
-    get<ParametroCoreResponse>(`/parametros/${codigo}`),
+  obtenerPorCodigo: (code: string) =>
+    get<ParametroCoreResponse>(`/admin/parameters/${code}`),
 
   crear: (data: ParametroCoreRequest) =>
-    post<ParametroCoreResponse>('/parametros', data),
+    post<ParametroCoreResponse>('/admin/parameters', data),
 
-  actualizar: (codigo: string, data: ParametroCoreRequest) =>
-    put<ParametroCoreResponse>(`/parametros/${codigo}`, data),
+  actualizar: (code: string, data: ParametroCoreRequest) =>
+    patch<ParametroCoreResponse>(`/admin/parameters/${code}`, data),
 };

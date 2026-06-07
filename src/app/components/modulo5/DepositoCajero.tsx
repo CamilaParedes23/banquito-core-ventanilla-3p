@@ -5,7 +5,7 @@ import { Label } from '../ui/label';
 import { ArrowLeft } from 'lucide-react';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
-import { TransaccionService, generarUuidTransaccion } from '../../services/transaccionService';
+import { TransaccionService } from '../../services/transaccionService';
 import type { ClienteResponse } from '../../services/clienteService';
 import type { CuentaResponse } from '../../services/cuentaService';
 
@@ -15,12 +15,14 @@ interface DepositoCajeroProps {
 }
 
 export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroProps) {
+  const [identificacion, setIdentificacion] = useState('');
   const [cliente, setCliente] = useState<ClienteResponse | null>(null);
   const [cuentas, setCuentas] = useState<CuentaResponse[]>([]);
   const [cuentaSeleccionada, setCuentaSeleccionada] = useState('');
   const [monto, setMonto] = useState('');
   const [descripcion, setDescripcion] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [buscandoCliente, setBuscandoCliente] = useState(false);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState(false);
@@ -31,29 +33,32 @@ export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroPr
     monto: number;
   } | null>(null);
 
-  useEffect(() => {
-    if (!clienteId) return;
-    const id = parseInt(clienteId, 10);
-    if (isNaN(id)) return;
-
-    setLoading(true);
+  const buscarCliente = async () => {
+    if (!identificacion.trim()) {
+      setError('Ingrese una identificación');
+      return;
+    }
+    setBuscandoCliente(true);
     setError(null);
-
-    Promise.all([
-      ClienteService.obtenerPorId(id),
-      CuentaService.listar(),
-    ])
-      .then(([clienteData, todasCuentas]) => {
-        setCliente(clienteData);
-        const cuentasCliente = todasCuentas.filter(c => c.clienteId === id && c.estado === 'ACTIVA');
-        setCuentas(cuentasCliente);
-        if (cuentasCliente.length === 0) {
-          setError('El cliente no tiene cuentas activas');
-        }
-      })
-      .catch(err => setError(err.message || 'Error al cargar datos del cliente'))
-      .finally(() => setLoading(false));
-  }, [clienteId]);
+    try {
+      const clienteData = await ClienteService.obtenerPorIdentificacion(identificacion.trim());
+      setCliente(clienteData as any);
+      
+      const cuentasData = await CuentaService.listarPorCliente((clienteData as any).customerUuid);
+      const cuentasActivas = cuentasData.filter((c: any) => c.status === 'ACTIVA');
+      setCuentas(cuentasActivas);
+      
+      if (cuentasActivas.length === 0) {
+        setError('El cliente no tiene cuentas activas');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Cliente no encontrado o error al cargar datos');
+      setCliente(null);
+      setCuentas([]);
+    } finally {
+      setBuscandoCliente(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,17 +79,16 @@ export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroPr
 
     setProcesando(true);
     try {
-      const resp = await TransaccionService.transferir({
-        cuentaOrigen: 'CAJA_VENTANILLA',
-        cuentaDestino: cuentaSeleccionada,
-        codigoSubtipo: 'DEPOSITO_VENTANILLA',
-        monto: montoNum,
-        uuidOperacion: generarUuidTransaccion(),
-        descripcion: descripcion.trim() || 'Depósito en ventanilla',
+      const resp = await TransaccionService.depositar({
+        accountNumber: cuentaSeleccionada,
+        amount: montoNum,
+        subtypeCode: 'DEP_VENTANILLA',
+        channel: 'VENTANILLA',
+        externalReference: descripcion.trim() || 'Depósito en ventanilla',
       });
 
       setComprobante({
-        numero: resp.numeroComprobante,
+        numero: 'CMP-' + Date.now(),
         fechaHora: new Date().toLocaleString('es-EC'),
         cuenta: cuentaSeleccionada,
         monto: montoNum,
@@ -104,26 +108,7 @@ export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroPr
     return (
       <div className="p-8 bg-[#F5F7FA] min-h-full">
         <div className="flex items-center justify-center">
-          <p className="text-gray-600">Cargando datos del cliente...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && !cliente) {
-    return (
-      <div className="p-8 bg-[#F5F7FA] min-h-full">
-        <div className="mb-8">
-          <button
-            onClick={() => navigate('clientes-busqueda')}
-            className="flex items-center gap-2 text-[#0D1B4B] hover:text-[#1a2d6b] mb-4 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            <span className="font-medium">Volver</span>
-          </button>
-        </div>
-        <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
-          {error}
+          <p className="text-gray-600">Cargando...</p>
         </div>
       </div>
     );
@@ -141,9 +126,41 @@ export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroPr
         </button>
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Depósito en Ventanilla</h1>
         <p className="text-gray-600">
-          Cliente: {cliente ? getNombreCompleto(cliente) : 'N/A'}
+          {cliente ? `Cliente: ${getNombreCompleto(cliente as any)}` : 'Ingrese la identificación del cliente'}
         </p>
       </div>
+
+      {!cliente && (
+        <div className="mb-4">
+          <Label>Identificación del Cliente *</Label>
+          <div className="flex gap-2 mt-2">
+            <Input
+              value={identificacion}
+              onChange={(e) => setIdentificacion(e.target.value)}
+              placeholder="Ingrese cédula o RUC"
+              className="flex-1"
+            />
+            <button
+              type="button"
+              onClick={buscarCliente}
+              disabled={buscandoCliente}
+              className="px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] disabled:opacity-50"
+            >
+              {buscandoCliente ? 'Buscando...' : 'Buscar'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {cliente && (
+        <button
+          type="button"
+          onClick={() => { setCliente(null); setCuentas([]); setIdentificacion(''); }}
+          className="mb-4 text-sm text-blue-600 hover:text-blue-800 underline"
+        >
+          Buscar otro cliente
+        </button>
+      )}
 
       {comprobante && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -227,8 +244,8 @@ export default function DepositoCajero({ navigate, clienteId }: DepositoCajeroPr
               >
                 <option value="">Seleccione una cuenta</option>
                 {cuentas.map((cuenta) => (
-                  <option key={cuenta.id} value={cuenta.numeroCuenta}>
-                    {cuenta.numeroCuenta} - Saldo: ${cuenta.saldoDisponible.toFixed(2)}
+                  <option key={cuenta.accountUuid} value={cuenta.accountNumber}>
+                    {cuenta.accountNumber} - Saldo: ${Number(cuenta.availableBalance).toFixed(2)}
                   </option>
                 ))}
               </select>

@@ -1,50 +1,48 @@
-import { get, post } from './apiClient';
+import { get, post, patch } from './apiClient';
 
 export interface UsuarioCoreResponse {
-  id: number;
-  sucursalId: number;
-  usuario: string;
-  nombreCompleto: string;
-  rol: 'CAJERO' | 'SUPERVISOR_AGENCIA' | 'ADMIN_CORE' | 'AUDITOR';
-  estado: string;
-  ultimoLogin: string;
-  fechaCreacion: string;
-  fechaActualizacion: string;
+  userCoreUuid: string;
+  identityUuid: string;
+  branchCode: string;
+  fullName: string;
+  position: string;
+  status: string;
 }
 
-export interface CredencialWebResponse {
-  id: number;
+export interface UsuarioIdentidadResponse {
+  userUuid: string;
   username: string;
-  estado: string;
+  email: string;
+  actorType: string;
+  status: string;
+  externalReferenceUuid: string;
+  referenceType: string;
+  lastLogin: string;
+  roles: string[];
+  permissions: string[];
 }
 
 export interface UsuarioCoreRequest {
-  usuario: string;
-  contrasena: string;
-  nombreCompleto: string;
-  rol: string;
-  sucursalId?: number | null;
+  identityUuid: string;
+  branchCode?: string;
+  fullName: string;
+  position: string;
+  status?: string;
 }
 
 export const UsuarioCoreService = {
-  listar: () =>
-    get<UsuarioCoreResponse[]>('/usuarios-core'),
+  listar: (status?: string) =>
+    get<UsuarioCoreResponse[]>(status ? `/admin/users?status=${status}` : '/admin/users'),
 
-  obtenerPorId: (id: number) =>
-    get<UsuarioCoreResponse>(`/usuarios-core/${id}`),
+  obtenerPorId: (uuid: string) =>
+    get<UsuarioCoreResponse>(`/admin/users/${uuid}`),
 
   obtenerPorUsername: (username: string) =>
-    get<UsuarioCoreResponse>(`/usuarios-core/username/${username}`),
+    get<UsuarioIdentidadResponse>(`/iam/users/by-username/${username}`),
 
   crear: (data: UsuarioCoreRequest) =>
-    post<UsuarioCoreResponse>('/usuarios-core', data),
+    post<UsuarioCoreResponse>('/admin/users', data),
 
-  validar: (username: string, rol: string, estado: string) =>
-    get<boolean>(`/usuarios-core/username/${username}/validacion`, { rol, estado }),
-
-  obtenerCredencialWeb: (username: string) =>
-    get<CredencialWebResponse>(`/credenciales-web/${username}`),
-
-  validarCredencialWeb: (username: string, estado: string) =>
-    get<boolean>(`/credenciales-web/${username}/validacion`, { estado }),
+  cambiarEstado: (uuid: string, status: string) =>
+    patch<UsuarioCoreResponse>(`/admin/users/${uuid}/status`, { status }),
 };

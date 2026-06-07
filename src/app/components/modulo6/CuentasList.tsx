@@ -26,17 +26,19 @@ export default function CuentasList({ navigate }: CuentasListProps) {
   const [porPagina, setPorPagina] = useState(10);
 
   useEffect(() => {
-    CuentaService.listar()
+    setLoading(true);
+    setError(null);
+    CuentaService.listarTodas(filtroEstado || undefined)
       .then(setCuentas)
       .catch(err => setError(err.message || 'Error al cargar cuentas'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [filtroEstado]);
 
   useEffect(() => { setPagina(1); }, [filtroEstado, busqueda, porPagina]);
 
   const cuentasFiltradas = cuentas.filter(c => {
-    if (filtroEstado && String(c.estado) !== filtroEstado) return false;
-    if (busqueda.trim() && !c.numeroCuenta.includes(busqueda.trim())) return false;
+    if (filtroEstado && String(c.status) !== filtroEstado) return false;
+    if (busqueda.trim() && !c.accountNumber.includes(busqueda.trim())) return false;
     return true;
   });
 
@@ -119,23 +121,23 @@ export default function CuentasList({ navigate }: CuentasListProps) {
               ) : (
                 cuentasPagina.map((cuenta) => (
                   <tr
-                    key={cuenta.numeroCuenta}
-                    onClick={() => navigate('cuenta-ficha', cuenta.numeroCuenta)}
+                    key={cuenta.accountNumber}
+                    onClick={() => navigate('cuenta-ficha', cuenta.accountNumber)}
                     className="hover:bg-[#0D1B4B]/5 cursor-pointer transition-colors"
                   >
                     <td className="py-3 px-4 text-sm font-mono font-medium text-gray-800">
-                      {cuenta.numeroCuenta}
+                      {cuenta.accountNumber}
                     </td>
                     <td className="py-3 px-4 text-sm">
-                      <Badge className={estadoColor[String(cuenta.estado)] || 'bg-gray-400'}>
-                        {String(cuenta.estado)}
+                      <Badge className={estadoColor[String(cuenta.status)] || 'bg-gray-400'}>
+                        {String(cuenta.status)}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-800 text-right">
-                      ${Number(cuenta.saldoContable).toFixed(2)}
+                      ${Number(cuenta.accountingBalance).toFixed(2)}
                     </td>
                     <td className="py-3 px-4 text-sm font-semibold text-green-700 text-right">
-                      ${Number(cuenta.saldoDisponible).toFixed(2)}
+                      ${Number(cuenta.availableBalance).toFixed(2)}
                     </td>
                     <td className="py-3 px-4 text-sm">
                       <span className="text-[#0D1B4B] hover:underline font-medium">Ver detalle</span>

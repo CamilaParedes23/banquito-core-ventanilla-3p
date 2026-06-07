@@ -3,16 +3,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ClienteService } from '../../services/clienteService';
-import type { ClienteRequest } from '../../services/clienteService';
+import type { ClienteNaturalRequest } from '../../services/clienteService';
 
 interface ClienteNaturalFormProps {
   navigate: (screen: string, id?: string) => void;
 }
 
-const SUBTIPO_MAP: Record<string, number> = {
-  RETAIL: 1,
-  PREFERENTE: 2,
-  PREMIUM: 2,
+const SUBTIPO_MAP: Record<string, string> = {
+  RETAIL: 'NAT_MASIVO',
+  PREFERENTE: 'NAT_ALTO_VALOR',
+  PREMIUM: 'NAT_ALTO_VALOR',
 };
 
 export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps) {
@@ -76,24 +76,22 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
 
     if (!validar()) return;
 
-    const request: ClienteRequest = {
-      subtipoClienteId: SUBTIPO_MAP[formData.segmento] ?? 1,
-      tipoCliente: 'NATURAL',
-      tipoIdentificacion: formData.tipoId as 'CEDULA' | 'PASAPORTE',
-      identificacion: formData.numeroId.trim(),
-      nombres: formData.nombres.trim(),
-      apellidos: formData.apellidos.trim(),
-      fechaNacimiento: formData.fechaNacimiento,
+    const request: ClienteNaturalRequest = {
+      subtypeCode: SUBTIPO_MAP[formData.segmento] ?? 'RETAIL',
+      identificationType: formData.tipoId,
+      identification: formData.numeroId.trim(),
+      names: formData.nombres.trim(),
+      lastNames: formData.apellidos.trim(),
+      birthDate: formData.fechaNacimiento,
       email: formData.correo.trim(),
-      telefonoMovil: formData.telefono.trim(),
-      direccion: formData.direccion.trim(),
-      activoPagosMasivos: false,
+      mobilePhone: formData.telefono.trim(),
+      address: formData.direccion.trim(),
     };
 
     setGuardando(true);
     try {
-      const clienteCreado = await ClienteService.crear(request);
-      navigate('cliente-ficha', String(clienteCreado.id));
+      const clienteCreado = await ClienteService.crearNatural(request);
+      navigate('cliente-ficha', clienteCreado.customerUuid);
     } catch (err: any) {
       setErrorGeneral(
         err?.statusText || err?.message || 'No se pudo crear el cliente. Verifique los datos e intente de nuevo.'

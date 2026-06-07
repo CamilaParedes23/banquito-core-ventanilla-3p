@@ -136,20 +136,19 @@ function AppContent() {
     { key: 'parametros', label: 'Parámetros', roles: ['ADMIN_CORE'], section: 'ADMINISTRACIÓN', icon: Settings },
     { key: 'feriados', label: 'Feriados', roles: ['ADMIN_CORE'], section: 'ADMINISTRACIÓN', icon: Calendar },
 
-    { divider: true, label: 'OPERACIONES', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: Search },
-    { key: 'clientes-busqueda', label: 'Buscar Cliente', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: Search },
+    { divider: true, label: 'OPERACIONES', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: Search },
+    { key: 'clientes-busqueda', label: 'Buscar Cliente', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: Search },
     { key: 'clientes-naturales', label: 'Clientes Naturales', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: User },
     { key: 'clientes-juridicos', label: 'Clientes Jurídicos', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: Building },
     { key: 'cuentas', label: 'Cuentas', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'OPERACIONES', icon: CreditCard },
 
     { divider: true, label: 'TRANSACCIONES', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowRightLeft },
-    { key: 'transaccion-debito', label: 'Débito Manual', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowDown },
-    { key: 'transaccion-credito', label: 'Crédito Manual', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowUp },
-    { key: 'transaccion-transferencia', label: 'Transferencia', roles: ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowRightLeft },
+    { key: 'deposito-cajero', label: 'Depósito', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowDown },
+    { key: 'retiro-cajero', label: 'Retiro', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'], section: 'TRANSACCIONES', icon: ArrowUp },
     { key: 'transaccion-consulta', label: 'Consultar Transacción', roles: ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE', 'AUDITOR'], section: 'TRANSACCIONES', icon: FileSearch },
 
     { divider: true, label: 'CONTABILIDAD', roles: ['AUDITOR', 'ADMIN_CORE'], section: 'CONTABILIDAD', icon: Building2 },
-    { key: 'cuentas-institucionales', label: 'Cuentas Institucionales', roles: ['AUDITOR', 'ADMIN_CORE'], section: 'CONTABILIDAD', icon: Building2 },
+    { key: 'cuentas-institucionales', label: 'Cuentas Contables', roles: ['AUDITOR', 'ADMIN_CORE'], section: 'CONTABILIDAD', icon: Building2 },
 
     { divider: true, label: 'AUDITORÍA', roles: ['AUDITOR', 'ADMIN_CORE'], section: 'AUDITORÍA', icon: FileText },
     { key: 'auditoria', label: 'Bitácora de Eventos', roles: ['AUDITOR', 'ADMIN_CORE'], section: 'AUDITORÍA', icon: FileText },

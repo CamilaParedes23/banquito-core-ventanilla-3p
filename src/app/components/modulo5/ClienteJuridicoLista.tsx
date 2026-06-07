@@ -33,13 +33,13 @@ export default function ClienteJuridicoLista({ navigate }: ClienteJuridicoListaP
   useEffect(() => { setPagina(1); }, [filters, porPagina]);
 
   const clientesFiltrados = clientes.filter(c => {
-    if (c.tipoCliente !== 'JURIDICO') return false;
-    if (filters.estado && c.estado !== filters.estado) return false;
-    if (filters.pagosMasivos === 'SI' && !c.activoPagosMasivos) return false;
-    if (filters.pagosMasivos === 'NO' && c.activoPagosMasivos) return false;
+    if (c.customerType !== 'JURIDICO') return false;
+    if (filters.estado && c.status !== filters.estado) return false;
+    if (filters.pagosMasivos === 'SI' && !c.massPaymentsEnabled) return false;
+    if (filters.pagosMasivos === 'NO' && c.massPaymentsEnabled) return false;
     if (filters.busqueda) {
       const q = filters.busqueda.toLowerCase();
-      return c.identificacion.includes(q) || getNombreCompleto(c).toLowerCase().includes(q);
+      return c.identification.includes(q) || getNombreCompleto(c).toLowerCase().includes(q);
     }
     return true;
   });
@@ -136,21 +136,21 @@ export default function ClienteJuridicoLista({ navigate }: ClienteJuridicoListaP
               ) : (
                 clientesPagina.map((cliente) => (
                   <tr
-                    key={cliente.id}
-                    onClick={() => navigate('cliente-ficha', String(cliente.id))}
+                    key={cliente.customerUuid}
+                    onClick={() => navigate('cliente-ficha', cliente.customerUuid)}
                     className="hover:bg-[#0D1B4B]/5 cursor-pointer transition-colors"
                   >
                     <td className="py-3 px-4 text-sm font-mono font-medium text-gray-800">
-                      {cliente.identificacion}
+                      {cliente.identification}
                     </td>
                     <td className="py-3 px-4 text-sm text-gray-800">{getNombreCompleto(cliente)}</td>
                     <td className="py-3 px-4 text-sm">
-                      <Badge className={estadoColor[String(cliente.estado)] || 'bg-gray-400'}>
-                        {String(cliente.estado)}
+                      <Badge className={estadoColor[cliente.status] || 'bg-gray-400'}>
+                        {cliente.status}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-sm text-center">
-                      {cliente.activoPagosMasivos
+                      {cliente.massPaymentsEnabled
                         ? <span className="text-blue-600 font-medium">✓ Sí</span>
                         : <span className="text-gray-400">—</span>
                       }

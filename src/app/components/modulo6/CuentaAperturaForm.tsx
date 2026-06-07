@@ -4,7 +4,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Search } from 'lucide-react';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
-import type { ClienteResponse } from '../../services/clienteService';
+import type { ClienteDetalleResponse } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
 import { SucursalService } from '../../services/sucursalService';
 import type { SucursalResponse } from '../../services/sucursalService';
@@ -15,20 +15,20 @@ interface CuentaAperturaFormProps {
 }
 
 const SUBTIPOS_CUENTA = [
-  { id: 1, nombre: 'Cuenta de Ahorros Estándar' },
-  { id: 2, nombre: 'Cuenta Corriente Estándar' },
-  { id: 3, nombre: 'Cuenta de Nómina' },
+  { code: 'AHO_STD', nombre: 'Cuenta de Ahorros Estándar' },
+  { code: 'COR_STD', nombre: 'Cuenta Corriente Estándar' },
+  { code: 'COR_NOM', nombre: 'Cuenta de Nómina' },
 ];
 
 export default function CuentaAperturaForm({ navigate, clienteId }: CuentaAperturaFormProps) {
   const [identificacion, setIdentificacion] = useState('');
   const [buscandoCliente, setBuscandoCliente] = useState(false);
-  const [clienteEncontrado, setClienteEncontrado] = useState<ClienteResponse | null>(null);
+  const [clienteEncontrado, setClienteEncontrado] = useState<ClienteDetalleResponse | null>(null);
   const [errorCliente, setErrorCliente] = useState<string | null>(null);
 
   const [sucursales, setSucursales] = useState<SucursalResponse[]>([]);
   const [sucursalId, setSucursalId] = useState('');
-  const [subtipoCuentaId, setSubtipoCuentaId] = useState('1');
+  const [subtipoCuentaCode, setSubtipoCuentaCode] = useState('AHO_STD');
   const [permiteSobregiro, setPermiteSobregiro] = useState(false);
 
   const [abriendo, setAbriendo] = useState(false);
@@ -41,22 +41,19 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
   }, []);
   useEffect(() => {
     if (clienteId) {
-      const id = parseInt(clienteId, 10);
-      if (!isNaN(id)) {
-        setBuscandoCliente(true);
-        setErrorCliente(null);
-        ClienteService.obtenerPorId(id)
-          .then((cliente) => {
-            setClienteEncontrado(cliente);
-            setIdentificacion(cliente.identificacion);
-          })
-          .catch((err) => {
-            setErrorCliente('Error al cargar el cliente: ' + (err?.message || 'Desconocido'));
-          })
-          .finally(() => {
-            setBuscandoCliente(false);
-          });
-      }
+      setBuscandoCliente(true);
+      setErrorCliente(null);
+      ClienteService.obtenerPorUuid(clienteId)
+        .then((cliente) => {
+          setClienteEncontrado(cliente);
+          setIdentificacion(cliente.identification);
+        })
+        .catch((err) => {
+          setErrorCliente('Error al cargar el cliente: ' + (err?.message || 'Desconocido'));
+        })
+        .finally(() => {
+          setBuscandoCliente(false);
+        });
     }
   }, [clienteId]);
   const buscarCliente = async () => {
@@ -68,7 +65,7 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
 
     try {
       const cliente = await ClienteService.obtenerPorIdentificacion(identificacion.trim());
-      setClienteEncontrado(cliente);
+      setClienteEncontrado(cliente as any);
     } catch (err: any) {
       if (err?.status === 404) {
         setErrorCliente('No se encontró un cliente con esa identificación.');
@@ -90,8 +87,8 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
     if (!sucursalId) {
       nuevos.sucursalId = 'Seleccione una sucursal.';
     }
-    if (!subtipoCuentaId) {
-      nuevos.subtipoCuentaId = 'Seleccione el tipo de cuenta.';
+    if (!subtipoCuentaCode) {
+      nuevos.subtipoCuentaCode = 'Seleccione el tipo de cuenta.';
     }
 
     setErrores(nuevos);
@@ -100,13 +97,16 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
     setAbriendo(true);
     try {
       const cuenta = await CuentaService.abrir({
-        clienteId: clienteEncontrado!.id,
-        sucursalId: parseInt(sucursalId, 10),
-        subtipoCuentaId: parseInt(subtipoCuentaId, 10),
-        permiteSobregiro,
-        esFavoritaPagos: false,
+        customerUuid: clienteEncontrado!.customerUuid,
+        identification: clienteEncontrado!.identification,
+        holderName: getNombreCompleto(clienteEncontrado!),
+        branchCode: sucursalId,
+        subtypeCode: subtipoCuentaCode,
+        initialBalance: 0,
+        favoritePaymentAccount: false,
+        massPaymentMainAccount: false,
       });
-      navigate('cuenta-ficha', cuenta.numeroCuenta);
+      navigate('cuenta-ficha', cuenta.accountNumber);
     } catch (err: any) {
       setErrorGeneral(
         err?.statusText || err?.message || 'No se pudo abrir la cuenta. Intente de nuevo.'
@@ -188,9 +188,9 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
                   <p className="text-sm text-blue-700 mt-1">
                     <span className="font-medium">{getNombreCompleto(clienteEncontrado)}</span>
                     {' · '}
-                    {clienteEncontrado.tipoIdentificacion}: {clienteEncontrado.identificacion}
+                    {clienteEncontrado.identificationType}: {clienteEncontrado.identification}
                     {' · '}
-                    Estado: {String(clienteEncontrado.estado)}
+                    Estado: {String(clienteEncontrado.status)}
                   </p>
                 </div>
               )}
@@ -211,8 +211,8 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
                   >
                     <option value="">Seleccione una sucursal...</option>
                     {sucursales.map((s) => (
-                      <option key={s.id} value={String(s.id)}>
-                        {s.nombre} — {s.ciudad}
+                      <option key={s.code} value={s.code}>
+                        {s.name} — {s.city}
                       </option>
                     ))}
                   </select>
@@ -224,21 +224,21 @@ export default function CuentaAperturaForm({ navigate, clienteId }: CuentaApertu
                 <div>
                   <Label>Tipo de Cuenta *</Label>
                   <select
-                    value={subtipoCuentaId}
+                    value={subtipoCuentaCode}
                     onChange={(e) => {
-                      setSubtipoCuentaId(e.target.value);
-                      setErrores((prev) => ({ ...prev, subtipoCuentaId: '' }));
+                      setSubtipoCuentaCode(e.target.value);
+                      setErrores((prev) => ({ ...prev, subtipoCuentaCode: '' }));
                     }}
-                    className={`w-full mt-2 px-3 py-2 border rounded-lg ${errores.subtipoCuentaId ? 'border-red-400' : ''}`}
+                    className={`w-full mt-2 px-3 py-2 border rounded-lg ${errores.subtipoCuentaCode ? 'border-red-400' : ''}`}
                   >
                     {SUBTIPOS_CUENTA.map((s) => (
-                      <option key={s.id} value={String(s.id)}>
+                      <option key={s.code} value={s.code}>
                         {s.nombre}
                       </option>
                     ))}
                   </select>
-                  {errores.subtipoCuentaId && (
-                    <p className="text-xs text-red-600 mt-1">{errores.subtipoCuentaId}</p>
+                  {errores.subtipoCuentaCode && (
+                    <p className="text-xs text-red-600 mt-1">{errores.subtipoCuentaCode}</p>
                   )}
                 </div>
 

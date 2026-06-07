@@ -69,37 +69,55 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const response = await fetch(`${config.apiBaseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario, contrasena: password }),
+        body: JSON.stringify({ username: usuario, password }),
       });
 
       if (!response.ok) {
-        throw new Error('Credenciales inválidas');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || 'Credenciales inválidas');
       }
 
       const data = await response.json();
-      const loginData = data.data || data;
+      
+      // Guardar el token real del backend
+      const realToken = data.accessToken;
+      localStorage.setItem('banquito_token', realToken);
+      
+      // Mapear roles del backend a roles del frontend
+      const backendRoles = data.roles || [];
+      let userRole: UserRole;
 
-      let userRole: UserRole = loginData.rol as UserRole;
-
-      if (loginData.tipoCredencial === 'CREDENCIAL_WEB' || loginData.clienteId) {
+      if (backendRoles.includes('ADMIN_SEGURIDAD') || backendRoles.includes('ADMIN_CORE')) {
+        userRole = 'ADMIN_CORE';
+      } else if (backendRoles.includes('SUPERVISOR')) {
+        userRole = 'SUPERVISOR_AGENCIA';
+      } else if (backendRoles.includes('AUDITOR')) {
+        userRole = 'AUDITOR';
+      } else if (backendRoles.includes('CAJERO')) {
+        userRole = 'CAJERO';
+      } else if (backendRoles.includes('OPERADOR_CONTABLE')) {
+        userRole = 'ADMIN_CORE';
+      } else if (backendRoles.includes('CLIENTE_PERSONA')) {
         userRole = 'EMPRESA';
+      } else if (backendRoles.includes('CLIENTE_EMPRESA')) {
+        userRole = 'EMPRESA';
+      } else {
+        throw new Error('Usuario sin roles asignados. Contacte al administrador.');
       }
 
-      const mockToken = `jwt_real_${Date.now()}`;
       const mockUser: User = {
-        id: String(loginData.usuarioCoreId || loginData.id),
-        nombreCompleto: loginData.nombre || loginData.razonSocial || usuario,
-        usuario: loginData.usuario || usuario,
+        id: data.actorUuid,
+        nombreCompleto: usuario, // El backend no retorna nombre, usar username
+        usuario: usuario,
         rol: userRole,
-        clienteId: loginData.clienteId,
-        identificacion: loginData.identificacion,
+        clienteId: undefined,
+        identificacion: undefined,
         sucursal: undefined,
       };
 
-      localStorage.setItem('banquito_token', mockToken);
       localStorage.setItem('banquito_user', JSON.stringify(mockUser));
 
-      setToken(mockToken);
+      setToken(realToken);
       setUser(mockUser);
     }
   };
