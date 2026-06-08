@@ -6,18 +6,27 @@ export interface AuditoriaEventoResponse {
   accion: string;
   entidad: string;
   entidadId: string;
-  resultado: 'EXITOSO' | 'FALLIDO' | 'RECHAZADO';
-  canalOrigen: string;
+  resultado: string;
   fechaEvento: string;
 }
 
+export interface MetricsResponse {
+  totalClientes: number;
+  totalCuentas: number;
+  saldoTotal: number;
+  totalEventosAuditoria: number;
+  sesionesActivas: number;
+  bloqueosFraudeHoy: number;
+  overridesPendientes: number;
+}
+
 export const AuditoriaService = {
-  listar: () =>
-    get<AuditoriaEventoResponse[]>('/auditoria'),
+  listarEventos: (fechaDesde?: string, fechaHasta?: string, entidad?: string, resultado?: string) =>
+    get<AuditoriaEventoResponse[]>('/admin/audit/events'),
 
-  consultarPorEntidad: (entidad: string, entidadId: string) =>
-    get<AuditoriaEventoResponse[]>(`/auditoria/entidad/${entidad}/${entidadId}`),
+  listarRecientes: () =>
+    get<AuditoriaEventoResponse[]>('/admin/audit/recent'),
 
-  consultarPorModulo: (modulo: string) =>
-    get<AuditoriaEventoResponse[]>(`/auditoria/modulo/${modulo}`),
+  obtenerMetricas: () =>
+    get<MetricsResponse>('/admin/metrics'),
 };
