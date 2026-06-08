@@ -11,7 +11,7 @@ import {
 import { ClienteService } from '../services/clienteService';
 import { CuentaService } from '../services/cuentaService';
 import { AuditoriaService } from '../services/auditoriaService';
-import type { AuditoriaEventoResponse } from '../services/auditoriaService';
+import type { AuditoriaEventoResponse, MetricsResponse } from '../services/auditoriaService';
 
 interface DashboardProps {
   navigate: (screen: string, data?: any) => void;
@@ -65,13 +65,46 @@ const TIPO_BADGE: Record<string, string> = {
 
 export default function Dashboard({ navigate }: DashboardProps) {
   const { user, hasRole } = useAuth();
-  const [totalClientes, setTotalClientes] = useState<number | null>(540);
-  const [totalCuentas, setTotalCuentas] = useState<number | null>(1501);
-  const [saldoTotal, setSaldoTotal] = useState<number | null>(12468395.35);
-  const [loadingMetricas, setLoadingMetricas] = useState(false);
+  const [totalClientes, setTotalClientes] = useState<number | null>(null);
+  const [totalCuentas, setTotalCuentas] = useState<number | null>(null);
+  const [saldoTotal, setSaldoTotal] = useState<number | null>(null);
+  const [totalAuditoria, setTotalAuditoria] = useState<number | null>(null);
+  const [sesionesActivas, setSesionesActivas] = useState<number | null>(null);
+  const [bloqueosFraude, setBloqueosFraude] = useState<number | null>(null);
+  const [overridesPendientes, setOverridesPendientes] = useState<number | null>(null);
+  const [loadingMetricas, setLoadingMetricas] = useState(true);
+  const [historialAuditoria, setHistorialAuditoria] = useState<AuditoriaEventoResponse[]>([]);
 
   useEffect(() => {
-    setLoadingMetricas(false);
+    const cargarMetricas = async () => {
+      setLoadingMetricas(true);
+      try {
+        const metrics = await AuditoriaService.obtenerMetricas();
+        setTotalClientes(metrics.totalClientes);
+        setTotalCuentas(metrics.totalCuentas);
+        setSaldoTotal(metrics.saldoTotal);
+        setTotalAuditoria(metrics.totalEventosAuditoria);
+        setSesionesActivas(metrics.sesionesActivas);
+        setBloqueosFraude(metrics.bloqueosFraudeHoy);
+        setOverridesPendientes(metrics.overridesPendientes);
+      } catch (err) {
+        console.error('Error al cargar métricas:', err);
+      } finally {
+        setLoadingMetricas(false);
+      }
+    };
+
+    const cargarHistorial = async () => {
+      try {
+        const eventos = await AuditoriaService.listarRecientes();
+        setHistorialAuditoria(eventos);
+      } catch (err) {
+        console.error('Error al cargar historial:', err);
+      }
+    };
+
+    cargarMetricas();
+    cargarHistorial();
   }, []);
 
   const formatSaldo = (val: number | null) => {
@@ -80,8 +113,6 @@ export default function Dashboard({ navigate }: DashboardProps) {
     if (val >= 1_000) return `$${(val / 1_000).toFixed(1)}K`;
     return `$${val.toFixed(2)}`;
   };
-
-  const totalAuditoria = '...';
 
   const metricas = [
     {
@@ -102,7 +133,7 @@ export default function Dashboard({ navigate }: DashboardProps) {
     },
     {
       label: 'Eventos de Auditoría',
-      valor: loadingMetricas ? '...' : totalAuditoria,
+      valor: loadingMetricas ? '...' : (totalAuditoria !== null ? totalAuditoria.toLocaleString() : '...'),
       icon: Shield,
       bgColor: 'bg-purple-50',
       iconColor: 'text-purple-600',
@@ -203,25 +234,29 @@ export default function Dashboard({ navigate }: DashboardProps) {
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {HISTORIAL_MOCK.map((item) => (
-                <div key={item.id} className="flex items-start gap-3 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0">
-                  <div className="mt-0.5 flex-shrink-0">
-                    {item.resultado === 'EXITOSO'
-                      ? <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      : <XCircle className="w-4 h-4 text-red-500" />
-                    }
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-[#0D1B4B] leading-snug">{item.descripcion}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${TIPO_BADGE[item.tipo]}`}>
-                        {item.tipo}
-                      </span>
-                      <span className="text-xs text-gray-400">{item.tiempo}</span>
+              {historialAuditoria.length === 0 ? (
+                <div className="text-center py-4 text-gray-400 text-sm">No hay eventos recientes</div>
+              ) : (
+                historialAuditoria.map((item) => (
+                  <div key={item.id} className="flex items-start gap-3 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0">
+                    <div className="mt-0.5 flex-shrink-0">
+                      {item.resultado === 'OK' || item.resultado === 'EXITOSO'
+                        ? <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        : <XCircle className="w-4 h-4 text-red-500" />
+                      }
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-[#0D1B4B] leading-snug">{item.accion} - {item.entidad}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${TIPO_BADGE[item.modulo] || 'bg-gray-100 text-gray-700'}`}>
+                          {item.modulo}
+                        </span>
+                        <span className="text-xs text-gray-400">{new Date(item.fechaEvento).toLocaleString('es-EC')}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </CardContent>
         </Card>
@@ -247,7 +282,7 @@ export default function Dashboard({ navigate }: DashboardProps) {
                     <p className="text-xs text-gray-500">En este momento</p>
                   </div>
                 </div>
-                <span className="text-2xl font-bold text-blue-700">14</span>
+                <span className="text-2xl font-bold text-blue-700">{sesionesActivas !== null ? sesionesActivas : '...'}</span>
               </div>
 
               <div className="flex items-center justify-between p-4 bg-red-50 rounded-xl border border-red-100">
@@ -260,7 +295,7 @@ export default function Dashboard({ navigate }: DashboardProps) {
                     <p className="text-xs text-gray-500">Cuentas bloqueadas hoy</p>
                   </div>
                 </div>
-                <span className="text-2xl font-bold text-red-600">2</span>
+                <span className="text-2xl font-bold text-red-600">{bloqueosFraude !== null ? bloqueosFraude : '...'}</span>
               </div>
 
               <div className="flex items-center justify-between p-4 bg-amber-50 rounded-xl border border-amber-100">
@@ -273,7 +308,7 @@ export default function Dashboard({ navigate }: DashboardProps) {
                     <p className="text-xs text-gray-500">Requieren aprobación</p>
                   </div>
                 </div>
-                <span className="text-2xl font-bold text-amber-600">3</span>
+                <span className="text-2xl font-bold text-amber-600">{overridesPendientes !== null ? overridesPendientes : '...'}</span>
               </div>
 
             </div>

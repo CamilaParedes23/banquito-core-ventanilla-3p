@@ -102,7 +102,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       } else if (backendRoles.includes('CLIENTE_EMPRESA')) {
         userRole = 'EMPRESA';
       } else {
-        throw new Error('Usuario sin roles asignados. Contacte al administrador.');
+        throw new Error('Solo personal autorizado');
       }
 
       const mockUser: User = {
