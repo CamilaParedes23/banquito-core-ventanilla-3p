@@ -4,17 +4,20 @@ import { Badge } from '../ui/badge';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { AuditoriaService } from '../../services/auditoriaService';
-import type { AuditoriaEventoResponse } from '../../services/auditoriaService';
+import type { AuditoriaEventoResponse, AuditoriaEventoListResponse } from '../../services/auditoriaService';
 import { UsuarioCoreService } from '../../services/usuarioCoreService';
 
 const ITEMS_POR_PAGINA = 15;
 
 const MODULO_MAPPING: Record<string, string[]> = {
-  CLIENTES:      ['CLIENTE'],
-  CUENTAS:       ['CUENTA'],
-  TRANSACCIONES: ['TRANSACCION_CUENTA'],
-  USUARIOS:      ['USUARIO_CORE', 'CREDENCIAL_WEB'],
-  SEED:          ['SUCURSAL'],
+  SUCURSALES:         ['SUCURSAL'],
+  FERIADOS:           ['FERIADO'],
+  PARAMETROS:         ['PARAMETRO'],
+  VENTANAS:           ['VENTANA_OPERATIVA'],
+  INSTITUCIONES:      ['INSTITUCION_FINANCIERA'],
+  SUBTIPOS_CUENTA:    ['SUBTIPO_CUENTA'],
+  SUBTIPOS_TRANSACCION: ['SUBTIPO_TRANSACCION'],
+  USUARIOS_CORE:      ['USUARIO_CORE'],
 };
 
 interface AuditoriaBitacoraProps {
@@ -33,8 +36,13 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
     setLoading(true);
     setError(null);
     try {
-      const response = await AuditoriaService.listarEventos();
-      const eventosArray = Array.isArray(response) ? response : response.events;
+      const response = await AuditoriaService.listarEventos(
+        filtros.fechaDesde || undefined,
+        filtros.fechaHasta || undefined,
+        undefined,
+        filtros.resultado || undefined
+      );
+      const eventosArray = response.events;
       const eventosOrdenados = [...eventosArray].sort(
         (a, b) => new Date(b.fechaEvento).getTime() - new Date(a.fechaEvento).getTime()
       );
@@ -51,11 +59,11 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
   }, []);
 
   useEffect(() => {
-    if (filtros.modulo !== 'USUARIOS') return;
+    if (filtros.modulo !== 'USUARIOS_CORE') return;
     UsuarioCoreService.listar()
       .then(usuarios => {
         const mapa: Record<string, string> = {};
-        usuarios.forEach(u => { mapa[String(u.id)] = u.rol; });
+        usuarios.forEach(u => { mapa[u.userCoreUuid] = u.position; });
         setRolPorId(mapa);
       })
       .catch(() => {});
@@ -63,6 +71,7 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
 
   const handleAplicarFiltros = () => {
     setPaginaActual(1);
+    cargarEventos();
   };
 
   const eventosFiltrados = useMemo(() => {
@@ -132,10 +141,14 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                 className="w-full mt-2 px-3 py-2 border rounded-lg"
               >
                 <option value="">Todos</option>
-                <option value="CLIENTES">CLIENTES</option>
-                <option value="CUENTAS">CUENTAS</option>
-                <option value="TRANSACCIONES">TRANSACCIONES</option>
-                <option value="USUARIOS">USUARIOS</option>
+                <option value="SUCURSALES">SUCURSALES</option>
+                <option value="FERIADOS">FERIADOS</option>
+                <option value="PARAMETROS">PARÁMETROS</option>
+                <option value="VENTANAS">VENTANAS OPERATIVAS</option>
+                <option value="INSTITUCIONES">INSTITUCIONES FINANCIERAS</option>
+                <option value="SUBTIPOS_CUENTA">SUBTIPOS DE CUENTA</option>
+                <option value="SUBTIPOS_TRANSACCION">SUBTIPOS DE TRANSACCIÓN</option>
+                <option value="USUARIOS_CORE">USUARIOS CORE</option>
               </select>
             </div>
             <div>
@@ -146,9 +159,9 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                 className="w-full mt-2 px-3 py-2 border rounded-lg"
               >
                 <option value="">Todos</option>
-                <option value="EXITOSO">EXITOSO</option>
-                <option value="FALLIDO">FALLIDO</option>
-                <option value="RECHAZADO">RECHAZADO</option>
+                <option value="OK">EXITOSO</option>
+                <option value="ERROR">FALLIDO</option>
+                <option value="DENEGADO">RECHAZADO</option>
               </select>
             </div>
             <div className="flex items-end">
@@ -190,7 +203,7 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                     </th>
                     <th className="text-left py-3 px-3 font-medium text-gray-600">Acción</th>
                     <th className="text-left py-3 px-3 font-medium text-gray-600">Entidad</th>
-                    {filtros.modulo === 'USUARIOS' && (
+                    {filtros.modulo === 'USUARIOS_CORE' && (
                       <th className="text-left py-3 px-3 font-medium text-[#0D1B4B]">Usuario</th>
                     )}
                     <th className="text-left py-3 px-3 font-medium text-gray-600">Resultado</th>
@@ -200,7 +213,7 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                 <tbody>
                   {eventosFiltrados.length === 0 ? (
                     <tr>
-                      <td colSpan={filtros.modulo === 'USUARIOS' ? 6 : 5} className="text-center py-6 text-gray-500">
+                      <td colSpan={filtros.modulo === 'USUARIOS_CORE' ? 6 : 5} className="text-center py-6 text-gray-500">
                         No se encontraron eventos de auditoría
                       </td>
                     </tr>
@@ -212,17 +225,17 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                         </td>
                         <td className="py-3 px-3">{evento.accion}</td>
                         <td className="py-3 px-3">{evento.entidad}</td>
-                        {filtros.modulo === 'USUARIOS' && (
+                        {filtros.modulo === 'USUARIOS_CORE' && (
                           <td className="py-3 px-3">
-                            {rolPorId[String(evento.entidadId)]
-                              ? <span className="text-xs font-semibold px-2 py-1 rounded-full bg-[#0D1B4B]/10 text-[#0D1B4B]">{rolPorId[String(evento.entidadId)]}</span>
+                            {rolPorId[evento.entidadId]
+                              ? <span className="text-xs font-semibold px-2 py-1 rounded-full bg-[#0D1B4B]/10 text-[#0D1B4B]">{rolPorId[evento.entidadId]}</span>
                               : <span className="text-gray-400 text-xs">—</span>
                             }
                           </td>
                         )}
                         <td className="py-3 px-3">
-                          <Badge className={evento.resultado === 'EXITOSO' ? 'bg-green-600' : 'bg-red-600'}>
-                            {evento.resultado}
+                          <Badge className={evento.resultado === 'OK' ? 'bg-green-600' : 'bg-red-600'}>
+                            {evento.resultado === 'OK' ? 'EXITOSO' : evento.resultado === 'ERROR' ? 'FALLIDO' : 'RECHAZADO'}
                           </Badge>
                         </td>
                         <td className="py-3 px-3">{evento.modulo}</td>
