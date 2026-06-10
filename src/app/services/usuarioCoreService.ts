@@ -26,8 +26,19 @@ export interface UsuarioCoreRequest {
   identityUuid: string;
   branchCode?: string;
   fullName: string;
-  position: string;
+  position?: string;
   status?: string;
+}
+
+export interface BranchResponse {
+  branchUuid: string;
+  code: string;
+  name: string;
+  city: string;
+  address: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export const UsuarioCoreService = {
@@ -45,4 +56,7 @@ export const UsuarioCoreService = {
 
   cambiarEstado: (uuid: string, status: string) =>
     patch<UsuarioCoreResponse>(`/admin/users/${uuid}/status`, { status }),
+
+  listarSucursales: (status?: string) =>
+    get<BranchResponse[]>(status ? `/admin/branches?status=${status}` : '/admin/branches'),
 };
