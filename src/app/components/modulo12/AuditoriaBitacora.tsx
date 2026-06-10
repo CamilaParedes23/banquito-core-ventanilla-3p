@@ -33,8 +33,9 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
     setLoading(true);
     setError(null);
     try {
-      const data = await AuditoriaService.listarEventos();
-      const eventosOrdenados = [...data].sort(
+      const response = await AuditoriaService.listarEventos();
+      const eventosArray = Array.isArray(response) ? response : response.events;
+      const eventosOrdenados = [...eventosArray].sort(
         (a, b) => new Date(b.fechaEvento).getTime() - new Date(a.fechaEvento).getTime()
       );
       setEventos(eventosOrdenados);
