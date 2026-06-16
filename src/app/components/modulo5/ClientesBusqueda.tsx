@@ -1,182 +1,83 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Building2, CreditCard, Eye, FileText, Search, UserRound } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { ClienteService, ClienteDetalleResponse, getNombreCompleto } from '../../services/clienteService';
+import { CuentaService, CuentaResponse } from '../../services/cuentaService';
+import { CatalogoService, SubtipoCuentaResponse, SucursalResponse } from '../../services/catalogoService';
+import { formatCurrency, humanizeCode, maskAccount, statusClass } from '../../utils/formatters';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
-import { Label } from '../ui/label';
-import { Search } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { ClienteService, getNombreCompleto } from '../../services/clienteService';
-import { CuentaService } from '../../services/cuentaService';
-import type { ClienteResponse } from '../../services/clienteService';
-import type { CuentaResponse } from '../../services/cuentaService';
 
-interface ClientesBusquedaProps {
-  navigate: (screen: string, id?: string) => void;
-}
+interface Props { navigate: (screen: string, id?: string) => void; }
 
-export default function ClientesBusqueda({ navigate }: ClientesBusquedaProps) {
+export default function ClientesBusqueda({ navigate }: Props) {
   const { hasRole } = useAuth();
-  const [tipoId, setTipoId] = useState('CEDULA');
-  const [numeroId, setNumeroId] = useState('');
-  const [resultado, setResultado] = useState<ClienteResponse | null | undefined>(undefined);
-  const [buscando, setBuscando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [customer, setCustomer] = useState<ClienteDetalleResponse | null>(null);
+  const [accounts, setAccounts] = useState<CuentaResponse[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
+  const [subtypes, setSubtypes] = useState<SubtipoCuentaResponse[]>([]);
+  const [branches, setBranches] = useState<SucursalResponse[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleBuscar = async () => {
-    if (!numeroId.trim()) return;
-    setBuscando(true);
-    setError(null);
-    setResultado(undefined);
+  useEffect(() => {
+    Promise.allSettled([
+      CatalogoService.obtenerSubtiposCuenta(undefined, ''),
+      CatalogoService.obtenerSucursales(''),
+    ]).then(([subtypeResult, branchResult]) => {
+      if (subtypeResult.status === 'fulfilled') setSubtypes(subtypeResult.value);
+      if (branchResult.status === 'fulfilled') setBranches(branchResult.value);
+    });
+  }, []);
 
+  const subtypeMap = useMemo(() => new Map(subtypes.map((item) => [item.code, item.name])), [subtypes]);
+  const branchMap = useMemo(() => new Map(branches.map((item) => [item.code, item.name])), [branches]);
+
+  const search = async () => {
+    const value = query.trim();
+    if (!value) return;
+    setLoading(true); setError(''); setCustomer(null); setAccounts([]); setSelectedAccount(null);
     try {
-      if (tipoId === 'CEDULA') {
-        if (!/^\d{10}$/.test(numeroId.trim())) {
-          throw new Error('Cédula inválida: debe tener exactamente 10 dígitos numéricos');
-        }
-      } else if (tipoId === 'RUC') {
-        if (!/^\d{13}$/.test(numeroId.trim())) {
-          throw new Error('RUC inválido: debe tener exactamente 13 dígitos numéricos');
-        }
-      } else if (tipoId === 'PASAPORTE') {
-        if (!/^[A-Za-z0-9]{6,12}$/.test(numeroId.trim())) {
-          throw new Error('Pasaporte inválido: debe tener entre 6 y 12 caracteres alfanuméricos');
-        }
-        if (!/[A-Za-z]/.test(numeroId.trim())) {
-          throw new Error('Pasaporte inválido: debe contener al menos una letra');
-        }
+      const [accountResult, customerResult] = await Promise.allSettled([
+        CuentaService.obtenerPorNumero(value),
+        ClienteService.obtenerPorIdentificacion(value),
+      ]);
+
+      if (accountResult.status === 'fulfilled') {
+        const account = accountResult.value;
+        const detail = await ClienteService.obtenerPorUuid(account.customerUuid);
+        const customerAccounts = await CuentaService.listarPorCliente(account.customerUuid);
+        setCustomer(detail); setAccounts(customerAccounts); setSelectedAccount(account.accountNumber);
+        return;
       }
 
-      const cliente = await ClienteService.obtenerPorIdentificacion(numeroId.trim());
-      setResultado(cliente);
-    } catch (err: any) {
-      if (err?.status === 404) {
-        setResultado(null);
-      } else {
-        setError(err.message || 'Error al buscar el cliente');
+      if (customerResult.status === 'fulfilled') {
+        const detail = await ClienteService.obtenerPorUuid(customerResult.value.customerUuid);
+        const customerAccounts = await CuentaService.listarPorCliente(detail.customerUuid);
+        setCustomer(detail); setAccounts(customerAccounts);
+        return;
       }
-    } finally {
-      setBuscando(false);
-    }
+
+      setError('No se encontró un cliente ni una cuenta con el dato ingresado.');
+    } catch (err: any) { setError(err?.message || 'No fue posible completar la búsqueda.'); }
+    finally { setLoading(false); }
   };
 
+  const canOperate = hasRole(['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE']);
+
   return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Búsqueda de Cliente</h1>
-        <p className="text-gray-600">Busque un cliente por su número de identificación</p>
-      </div>
+    <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full">
+      <div className="mb-6"><p className="text-xs font-bold tracking-[0.18em] text-[#D4A62A] uppercase">Ventanilla</p><h1 className="text-3xl font-bold text-[#062A66]">Búsqueda universal</h1><p className="text-slate-600 mt-1">Ingrese cédula, RUC, pasaporte o número de cuenta.</p></div>
+      <Card className="border-slate-200 shadow-sm mb-6"><CardContent className="p-5"><div className="flex flex-col md:flex-row gap-3"><div className="relative flex-1"><Search className="absolute left-3 top-3 w-5 h-5 text-slate-400" /><Input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="Cédula, RUC, pasaporte o cuenta" className="pl-10 h-11" /></div><button onClick={search} disabled={!query.trim() || loading} className="px-6 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{loading ? 'Consultando...' : 'Buscar'}</button></div>{error && <div className="mt-4 bg-red-50 border border-red-200 rounded-lg p-3 text-red-800 text-sm">{error}</div>}</CardContent></Card>
 
-      <Card className="max-w-2xl mx-auto">
-        <CardHeader>
-          <CardTitle className="text-[#0D1B4B] flex items-center gap-2">
-            <Search className="w-5 h-5" />
-            Buscar Cliente
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div>
-              <Label>Tipo de Identificación</Label>
-              <select
-                value={tipoId}
-                onChange={(e) => setTipoId(e.target.value)}
-                className="w-full mt-2 px-3 py-2 border rounded-lg"
-              >
-                <option value="CEDULA">Cédula</option>
-                <option value="RUC">RUC</option>
-                <option value="PASAPORTE">Pasaporte</option>
-              </select>
-            </div>
+      {customer && (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <Card className="border-slate-200 xl:col-span-1"><CardHeader><CardTitle className="text-[#062A66] flex items-center gap-2">{customer.customerType === 'JURIDICO' ? <Building2 className="w-5 h-5" /> : <UserRound className="w-5 h-5" />}Titular</CardTitle></CardHeader><CardContent className="space-y-3"><div><p className="text-xs text-slate-500">Nombre o razón social</p><p className="font-bold text-slate-900">{getNombreCompleto(customer)}</p></div><div><p className="text-xs text-slate-500">Identificación</p><p className="font-semibold">{humanizeCode(customer.identificationType)} · {customer.identification}</p></div><div><p className="text-xs text-slate-500">Estado</p><span className={`inline-block px-2 py-1 rounded-full border text-xs mt-1 ${statusClass(customer.status)}`}>{humanizeCode(customer.status)}</span></div><div><p className="text-xs text-slate-500">Contacto</p><p className="text-sm">{customer.email || 'Sin correo registrado'}</p><p className="text-sm">{customer.mobilePhone || 'Sin teléfono registrado'}</p></div><button onClick={() => navigate('cliente-ficha', customer.customerUuid)} className="w-full mt-2 px-4 py-2.5 rounded-lg border border-[#062A66] text-[#062A66] font-bold inline-flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Ver ficha completa</button></CardContent></Card>
 
-            <div>
-              <Label>Número de Identificación</Label>
-              <Input
-                value={numeroId}
-                onChange={(e) => setNumeroId(e.target.value)}
-                placeholder="Ingrese el número de identificación"
-                className="mt-2"
-                onKeyDown={(e) => e.key === 'Enter' && handleBuscar()}
-              />
-            </div>
-
-            {error && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-                ⚠️ {error}
-              </div>
-            )}
-
-            <button
-              onClick={handleBuscar}
-              disabled={!numeroId.trim() || buscando}
-              className="w-full py-3 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] disabled:opacity-50"
-            >
-              {buscando ? 'Buscando...' : 'Buscar Cliente'}
-            </button>
-
-            {resultado && (
-              <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-                <p className="text-sm font-medium text-green-800 mb-3">Cliente encontrado:</p>
-                <div className="space-y-2 mb-4">
-                  <p className="text-sm"><span className="font-medium">Tipo:</span> {resultado.customerType}</p>
-                  <p className="text-sm"><span className="font-medium">Nombre:</span> {getNombreCompleto(resultado)}</p>
-                  <p className="text-sm"><span className="font-medium">Identificación:</span> {resultado.identification}</p>
-                  <p className="text-sm"><span className="font-medium">Estado:</span> {resultado.status}</p>
-                </div>
-
-                {/* Gestión de Efectivo - Solo para CAJERO */}
-                {hasRole(['CAJERO']) && (
-                  <div className="mb-4">
-                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-2">Gestión de Efectivo</p>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => navigate('deposito-cajero', resultado.customerUuid)}
-                        className="flex-1 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium"
-                      >
-                        Depósito
-                      </button>
-                      <button
-                        onClick={() => navigate('retiro-cajero', resultado.customerUuid)}
-                        className="flex-1 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium"
-                      >
-                        Retiro
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  onClick={() => navigate('cliente-ficha', resultado.customerUuid)}
-                  className="w-full py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]"
-                >
-                  Ver Ficha Completa
-                </button>
-              </div>
-            )}
-
-            {resultado === null && !buscando && (
-              <div className="mt-6 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-                <p className="text-sm font-medium text-orange-800 mb-3">Cliente no encontrado</p>
-                <p className="text-sm text-orange-700 mb-4">
-                  No existe un cliente con el número de identificación ingresado.
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => navigate('cliente-natural-nuevo')}
-                    className="flex-1 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]"
-                  >
-                    Crear Cliente Natural
-                  </button>
-                  <button
-                    onClick={() => navigate('cliente-juridico-nuevo')}
-                    className="flex-1 py-2 bg-[#C9A84C] text-[#0D1B4B] rounded-lg hover:bg-[#b89640]"
-                  >
-                    Crear Cliente Jurídico
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          <Card className="border-slate-200 xl:col-span-2"><CardHeader><CardTitle className="text-[#062A66] flex items-center gap-2"><CreditCard className="w-5 h-5" />Cuentas del titular</CardTitle></CardHeader><CardContent>{accounts.length === 0 ? <div className="text-center py-8"><p className="text-slate-500">El cliente no tiene cuentas registradas.</p>{hasRole(['SUPERVISOR_AGENCIA','ADMIN_CORE']) && <button onClick={() => navigate('cuenta-nueva', customer.customerUuid)} className="mt-3 px-4 py-2 bg-[#062A66] text-white rounded-lg font-semibold">Abrir cuenta</button>}</div> : <div className="space-y-3">{accounts.map((account) => <div key={account.accountUuid} className={`rounded-xl border p-4 transition-colors ${selectedAccount === account.accountNumber ? 'border-[#D4A62A] bg-amber-50/30' : 'border-slate-200 bg-white'}`}><div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"><button onClick={() => setSelectedAccount(account.accountNumber)} className="text-left flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-bold text-[#062A66]">{account.operationalAlias || subtypeMap.get(account.subtypeCode) || 'Cuenta bancaria'}</p><span className={`text-xs px-2 py-0.5 rounded-full border ${statusClass(account.status)}`}>{humanizeCode(account.status)}</span>{account.favoritePaymentAccount && <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Favorita</span>}{account.massPaymentMainAccount && <span className="text-xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded-full">Matriz</span>}</div><p className="text-sm text-slate-500 mt-1">{maskAccount(account.accountNumber)} · {subtypeMap.get(account.subtypeCode) || humanizeCode(account.subtypeCode)} · {branchMap.get(account.branchCode) || `Sucursal ${account.branchCode}`}</p></button><div className="text-left lg:text-right"><p className="text-xs text-slate-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(account.availableBalance)}</p></div></div>{canOperate && selectedAccount === account.accountNumber && <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-200"><button onClick={() => navigate('deposito-cajero', customer.customerUuid)} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold inline-flex items-center gap-2"><ArrowDownToLine className="w-4 h-4" />Depósito</button><button onClick={() => navigate('retiro-cajero', customer.customerUuid)} disabled={account.status !== 'ACTIVA'} className="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold inline-flex items-center gap-2 disabled:opacity-40"><ArrowUpFromLine className="w-4 h-4" />Retiro</button><button onClick={() => navigate('cuenta-ficha', account.accountNumber)} className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold inline-flex items-center gap-2"><Eye className="w-4 h-4" />Detalle</button></div>}</div>)}</div>}</CardContent></Card>
+        </div>
+      )}
     </div>
   );
 }

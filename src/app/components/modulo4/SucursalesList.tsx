@@ -14,20 +14,12 @@ interface SucursalesListProps {
   navigate: (screen: string) => void;
 }
 
-const SUCURSALES_FALLBACK: SucursalResponse[] = [
-  { branchUuid: '1', code: 'BQ-NORTE', name: 'Norte', city: 'Quito', address: 'Av. Amazonas N12-34', status: 'ACTIVA' },
-  { branchUuid: '2', code: 'BQ-SUR', name: 'Sur', city: 'Quito', address: 'Av. Maldonado S5-67', status: 'ACTIVA' },
-  { branchUuid: '3', code: 'BQ-CENTRO', name: 'Centro', city: 'Quito', address: 'Calle García Moreno E4-56', status: 'ACTIVA' },
-  { branchUuid: '4', code: 'BQ-VALLES', name: 'Valles', city: 'Sangolquí', status: 'ACTIVA' },
-  { branchUuid: '5', code: 'BQ-DIGITAL', name: 'Digital', city: '', status: 'ACTIVA' },
-];
-
 export default function SucursalesList({ navigate }: SucursalesListProps) {
   const { hasRole } = useAuth();
   const [showModal, setShowModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [sucursales, setSucursales] = useState<SucursalResponse[]>(SUCURSALES_FALLBACK);
+  const [sucursales, setSucursales] = useState<SucursalResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -47,8 +39,8 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
         setSucursales(data);
         setError(null);
       } catch (err) {
-        setSucursales(SUCURSALES_FALLBACK);
-        setError('No se pudo conectar al servidor. Mostrando datos de respaldo.');
+        setSucursales([]);
+        setError('No se pudo consultar las sucursales reales del Core.');
       } finally {
         setLoading(false);
       }
@@ -57,7 +49,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
   }, []);
   const handleCrear = async () => {
     if (!formData.name || !formData.city) {
-      alert('Los campos Nombre y Ciudad son obligatorios.');
+      setError('Los campos Nombre y Ciudad son obligatorios.');
       return;
     }
 
@@ -69,7 +61,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
       setFormData({ code: '', name: '', city: '', address: '' });
       setError(null);
     } catch (err: any) {
-      alert(`Error al crear sucursal: ${err.message || 'Error desconocido'}`);
+      setError(`Error al crear sucursal: ${err.message || 'Error desconocido'}`);
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +78,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
   };
   const handleGuardarEdicion = async () => {
     if (!selectedSucursal || !formData.name || !formData.city) {
-      alert('Los campos Nombre y Ciudad son obligatorios.');
+      setError('Los campos Nombre y Ciudad son obligatorios.');
       return;
     }
 
@@ -99,7 +91,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
       setFormData({ code: '', name: '', city: '', address: '' });
       setError(null);
     } catch (err: any) {
-      alert(`Error al actualizar sucursal: ${err.message || 'Error desconocido'}`);
+      setError(`Error al actualizar sucursal: ${err.message || 'Error desconocido'}`);
     } finally {
       setSubmitting(false);
     }
@@ -121,7 +113,7 @@ export default function SucursalesList({ navigate }: SucursalesListProps) {
       setSucursalToToggle(null);
       setError(null);
     } catch (err: any) {
-      alert(`Error al cambiar estado: ${err.message || 'Error desconocido'}`);
+      setError(`Error al cambiar estado: ${err.message || 'Error desconocido'}`);
     } finally {
       setSubmitting(false);
     }

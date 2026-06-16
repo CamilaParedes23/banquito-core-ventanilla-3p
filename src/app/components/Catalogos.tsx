@@ -1,165 +1,35 @@
-import { useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
-import { Badge } from './ui/badge';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Building2, Clock3, CreditCard, Edit3, Landmark, RefreshCw, ToggleLeft } from 'lucide-react';
+import { CatalogoService, InstitucionFinancieraResponse, SubtipoCuentaResponse, SubtipoTransaccionResponse, SucursalResponse, VentanaOperativaResponse } from '../services/catalogoService';
+import { humanizeCode, statusClass } from '../utils/formatters';
+import { parseApiError } from '../utils/apiErrors';
+import { Card, CardContent } from './ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
+import { Label } from './ui/label';
 
-interface CatalogosProps {
-  navigate: (screen: string, data?: any) => void;
+type Tab='accounts'|'transactions'|'branches'|'institutions'|'windows';
+
+export default function Catalogos() {
+  const [tab,setTab]=useState<Tab>('accounts'); const [accounts,setAccounts]=useState<SubtipoCuentaResponse[]>([]); const [transactions,setTransactions]=useState<SubtipoTransaccionResponse[]>([]); const [branches,setBranches]=useState<SucursalResponse[]>([]); const [institutions,setInstitutions]=useState<InstitucionFinancieraResponse[]>([]); const [windows,setWindows]=useState<VentanaOperativaResponse[]>([]);
+  const [search,setSearch]=useState(''); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [message,setMessage]=useState(''); const [edit,setEdit]=useState<any|null>(null); const [saving,setSaving]=useState(false); const [modalError,setModalError]=useState('');
+  const load=async()=>{setLoading(true);setError('');const results=await Promise.allSettled([CatalogoService.obtenerSubtiposCuenta(undefined,''),CatalogoService.obtenerSubtiposTransaccion(undefined,''),CatalogoService.obtenerSucursales(''),CatalogoService.obtenerInstituciones(''),CatalogoService.obtenerVentanasOperativas(undefined,'')]);if(results[0].status==='fulfilled')setAccounts(results[0].value);if(results[1].status==='fulfilled')setTransactions(results[1].value);if(results[2].status==='fulfilled')setBranches(results[2].value);if(results[3].status==='fulfilled')setInstitutions(results[3].value);if(results[4].status==='fulfilled')setWindows(results[4].value);if(results.every(r=>r.status==='rejected'))setError('No fue posible consultar los catálogos administrativos.');setLoading(false)};
+  useEffect(()=>{load()},[]);
+  const tabs=[{key:'accounts',label:'Productos de cuenta',icon:CreditCard,count:accounts.length},{key:'transactions',label:'Tipos de transacción',icon:BookOpen,count:transactions.length},{key:'branches',label:'Sucursales',icon:Building2,count:branches.length},{key:'institutions',label:'Instituciones',icon:Landmark,count:institutions.length},{key:'windows',label:'Ventanas operativas',icon:Clock3,count:windows.length}] as const;
+  const source:any[]=tab==='accounts'?accounts:tab==='transactions'?transactions:tab==='branches'?branches:tab==='institutions'?institutions:windows;
+  const rows=useMemo(()=>{const q=search.trim().toLowerCase();return !q?source:source.filter(row=>Object.values(row).some(v=>String(v??'').toLowerCase().includes(q)))},[source,search]);
+  const cell=(row:any,candidates:string[],fallback='—')=>{for(const c of candidates)if(row[c]!==undefined&&row[c]!==null&&row[c]!=='')return row[c];return fallback};
+  const normalizeStatus=(value?:string)=>['ACTIVO','ACTIVE','ACTIVA'].includes(String(value||'').toUpperCase());
+  const openEdit=(row:any)=>{setModalError('');setEdit({...row,__tab:tab})};
+  const save=async()=>{if(!edit)return;setSaving(true);setModalError('');try{if(edit.__tab==='accounts')await CatalogoService.actualizarSubtipoCuenta(edit.code,{code:edit.code,name:edit.name,baseType:edit.baseType,description:edit.description,status:edit.status});else if(edit.__tab==='transactions')await CatalogoService.actualizarSubtipoTransaccion(edit.code,{code:edit.code,name:edit.name,baseMovementType:edit.baseMovementType,description:edit.description,status:edit.status});else if(edit.__tab==='institutions')await CatalogoService.actualizarInstitucion(edit.routingCode,{routingCode:edit.routingCode,name:edit.name,banquito:!!edit.banquito,status:edit.status});else if(edit.__tab==='windows')await CatalogoService.actualizarVentana(edit.code,{code:edit.code,name:edit.name,operationalDomain:edit.operationalDomain||edit.domain,startTime:edit.startTime,cutoffTime:edit.cutoffTime||edit.endTime,endTime:edit.endTime,applicableDays:edit.applicableDays||'MON,TUE,WED,THU,FRI',timezone:edit.timezone||'America/Guayaquil',actionAfterCutoff:edit.actionAfterCutoff||'SIGUIENTE_DIA_HABIL',status:edit.status});setEdit(null);setMessage('Catálogo actualizado correctamente.');await load();}catch(err:any){setModalError(parseApiError(err,'No fue posible actualizar el catálogo.').message)}finally{setSaving(false)}};
+  const toggle=async(row:any)=>{const active=normalizeStatus(row.status);const next=(tab==='accounts'||tab==='transactions')?(active?'INACTIVO':'ACTIVO'):(active?'INACTIVA':'ACTIVA');setEdit({...row,status:next,__tab:tab,__confirmOnly:true})};
+
+  return <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full"><div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6"><div><p className="text-xs font-bold tracking-[0.18em] text-[#D4A62A] uppercase">Administración</p><h1 className="text-3xl font-bold text-[#062A66]">Catálogos del Core</h1><p className="text-slate-600 mt-1">Información administrada por los microservicios, sin valores quemados en el frontend.</p></div><button onClick={load} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border text-[#062A66] font-semibold"><RefreshCw className={`w-4 h-4 ${loading?'animate-spin':''}`}/>Actualizar</button></div>
+  {error&&<div className="mb-4 bg-red-50 border border-red-200 rounded-xl p-4 text-red-800">{error}</div>}{message&&<div className="mb-4 bg-green-50 border border-green-200 rounded-xl p-4 text-green-800">{message}</div>}
+  <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">{tabs.map(({key,label,icon:Icon,count})=><button key={key} onClick={()=>setTab(key)} className={`p-4 rounded-xl border text-left ${tab===key?'bg-[#062A66] text-white border-[#062A66]':'bg-white text-slate-700 border-slate-200'}`}><div className="flex justify-between items-start"><Icon className="w-5 h-5"/><span className={`text-xs px-2 py-0.5 rounded-full ${tab===key?'bg-white/15':'bg-slate-100'}`}>{count}</span></div><p className="font-semibold text-sm mt-3">{label}</p></button>)}</div>
+  <Card className="border-slate-200"><CardContent className="p-0"><div className="p-4 border-b"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar en el catálogo..." className="w-full md:w-96 px-3 py-2.5 rounded-lg border"/></div><div className="overflow-x-auto"><table className="w-full text-sm min-w-[980px]"><thead><tr className="bg-slate-50 border-b"><th className="p-3 text-left">Código</th><th className="p-3 text-left">Nombre</th><th className="p-3 text-left">Clasificación / dominio</th><th className="p-3 text-left">Detalle</th><th className="p-3 text-left">Estado</th><th className="p-3 text-left">Acciones</th></tr></thead><tbody>{rows.map((row,index)=><tr key={cell(row,['code','routingCode','branchUuid'],String(index))} className="border-b hover:bg-slate-50"><td className="p-3 font-mono text-xs">{cell(row,['code','routingCode'])}</td><td className="p-3 font-semibold">{cell(row,['name','shortName'])}</td><td className="p-3">{humanizeCode(cell(row,['baseType','baseMovementType','operationalDomain','domain','city'],''))}</td><td className="p-3 text-slate-600">{cell(row,['description','address','startTime'],'')}{row.cutoffTime?` · corte ${row.cutoffTime}`:''}{row.endTime?` · cierre ${row.endTime}`:''}</td><td className="p-3"><span className={`px-2 py-1 rounded-full border text-xs ${statusClass(cell(row,['status'],'ACTIVO'))}`}>{humanizeCode(cell(row,['status'],'ACTIVO'))}</span></td><td className="p-3">{tab==='branches'?<span className="text-xs text-slate-500">Administrar en Sucursales</span>:<div className="flex gap-2"><button onClick={()=>openEdit(row)} className="px-3 py-1.5 border rounded-lg text-[#062A66] inline-flex gap-1"><Edit3 className="w-4 h-4"/>Editar</button><button onClick={()=>toggle(row)} className="px-3 py-1.5 border rounded-lg inline-flex gap-1"><ToggleLeft className="w-4 h-4"/>{normalizeStatus(row.status)?'Inhabilitar':'Activar'}</button></div>}</td></tr>)}</tbody></table>{!loading&&rows.length===0&&<p className="text-center py-10 text-slate-500">No existen registros para los filtros seleccionados.</p>}</div></CardContent></Card>
+  <Dialog open={!!edit} onOpenChange={open=>!open&&setEdit(null)}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>{edit?.__confirmOnly?'Confirmar cambio de estado':'Editar catálogo'}</DialogTitle><DialogDescription>{edit?.__confirmOnly?'El registro no se eliminará; cambiará su disponibilidad operativa.':'Actualice únicamente datos autorizados por el contrato del Core.'}</DialogDescription></DialogHeader>{modalError&&<div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800">{modalError}</div>}{edit&&!edit.__confirmOnly&&<EditForm edit={edit} setEdit={setEdit}/>} {edit?.__confirmOnly&&<div className="p-4 bg-slate-50 border rounded-xl"><p className="font-bold">{edit.name||edit.code||edit.routingCode}</p><p className="text-sm text-slate-600">Nuevo estado: {humanizeCode(edit.status)}</p></div>}<div className="flex gap-3"><button onClick={()=>setEdit(null)} className="flex-1 py-2.5 border rounded-lg">Cancelar</button><button onClick={save} disabled={saving} className="flex-1 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{saving?'Guardando...':'Confirmar'}</button></div></DialogContent></Dialog>
+  </div>;
 }
 
-export default function Catalogos({ navigate }: CatalogosProps) {
-  const [activeTab, setActiveTab] = useState('sucursales');
-  const [busquedaSucursal, setBusquedaSucursal] = useState('');
-
-  const sucursales = [
-    { codigo: 'SUC-001', nombre: 'Matriz Quito', ciudad: 'Quito', estado: 'ACTIVA' },
-    { codigo: 'SUC-002', nombre: 'Sucursal Norte Quito', ciudad: 'Quito', estado: 'ACTIVA' },
-    { codigo: 'SUC-003', nombre: 'Sucursal Sur Quito', ciudad: 'Quito', estado: 'ACTIVA' },
-    { codigo: 'SUC-004', nombre: 'Sucursal Guayaquil', ciudad: 'Guayaquil', estado: 'ACTIVA' },
-    { codigo: 'SUC-005', nombre: 'Sucursal Cuenca', ciudad: 'Cuenca', estado: 'ACTIVA' },
-    { codigo: 'SUC-006', nombre: 'Sucursal Ambato', ciudad: 'Ambato', estado: 'ACTIVA' },
-    { codigo: 'SUC-007', nombre: 'Sucursal Machala', ciudad: 'Machala', estado: 'INACTIVA' },
-  ];
-
-  const subtiposCuenta = [
-    { id: 'ST-001', nombre: 'Ahorro Simple', tipoBase: 'Ahorro', montoMinimo: '$50.00', estado: 'ACTIVA' },
-    { id: 'ST-002', nombre: 'Ahorro Programado', tipoBase: 'Ahorro', montoMinimo: '$100.00', estado: 'ACTIVA' },
-    { id: 'ST-003', nombre: 'Ahorro Premium', tipoBase: 'Ahorro', montoMinimo: '$500.00', estado: 'ACTIVA' },
-    { id: 'ST-004', nombre: 'Cuenta Corriente Personal', tipoBase: 'Corriente', montoMinimo: '$500.00', estado: 'ACTIVA' },
-    { id: 'ST-005', nombre: 'Cuenta Corriente Empresarial', tipoBase: 'Corriente', montoMinimo: '$1,000.00', estado: 'ACTIVA' },
-    { id: 'ST-006', nombre: 'Cuenta Nómina', tipoBase: 'Ahorro', montoMinimo: '$0.00', estado: 'ACTIVA' },
-    { id: 'ST-007', nombre: 'Cuenta Estudiantil', tipoBase: 'Ahorro', montoMinimo: '$25.00', estado: 'INACTIVA' },
-  ];
-
-  const sucursalesFiltradas = sucursales.filter(
-    (suc) =>
-      suc.nombre.toLowerCase().includes(busquedaSucursal.toLowerCase()) ||
-      suc.ciudad.toLowerCase().includes(busquedaSucursal.toLowerCase())
-  );
-
-  return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#1F3864] mb-2">Catálogos</h1>
-        <p className="text-gray-600">Consulta de catálogos del sistema</p>
-      </div>
-
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-6">
-          <TabsTrigger value="sucursales">Sucursales</TabsTrigger>
-          <TabsTrigger value="subtipos">Subtipos de Cuenta</TabsTrigger>
-        </TabsList>
-
-        {/* Tab: Sucursales */}
-        <TabsContent value="sucursales">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-[#1F3864]">Sucursales</CardTitle>
-                <div className="w-80">
-                  <Input
-                    placeholder="Buscar por nombre o ciudad..."
-                    value={busquedaSucursal}
-                    onChange={(e) => setBusquedaSucursal(e.target.value)}
-                  />
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Código</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Nombre</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Ciudad</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sucursalesFiltradas.map((sucursal) => (
-                      <tr key={sucursal.codigo} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm font-medium">{sucursal.codigo}</td>
-                        <td className="py-3 px-4 text-sm">{sucursal.nombre}</td>
-                        <td className="py-3 px-4 text-sm">{sucursal.ciudad}</td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge
-                            variant={sucursal.estado === 'ACTIVA' ? 'default' : 'secondary'}
-                            className={sucursal.estado === 'ACTIVA' ? 'bg-green-600' : ''}
-                          >
-                            {sucursal.estado}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {sucursalesFiltradas.length === 0 && (
-                <div className="text-center py-8 text-gray-500">
-                  No se encontraron sucursales que coincidan con la búsqueda
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Tab: Subtipos de Cuenta */}
-        <TabsContent value="subtipos">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-[#1F3864]">Subtipos de Cuenta</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b">
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">ID</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Nombre</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Tipo Base</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Monto Mínimo Apertura</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {subtiposCuenta.map((subtipo) => (
-                      <tr key={subtipo.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-4 text-sm font-medium">{subtipo.id}</td>
-                        <td className="py-3 px-4 text-sm">{subtipo.nombre}</td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge variant="outline">
-                            {subtipo.tipoBase}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-sm font-medium">{subtipo.montoMinimo}</td>
-                        <td className="py-3 px-4 text-sm">
-                          <Badge
-                            variant={subtipo.estado === 'ACTIVA' ? 'default' : 'secondary'}
-                            className={subtipo.estado === 'ACTIVA' ? 'bg-green-600' : ''}
-                          >
-                            {subtipo.estado}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Servicios REST */}
-      <div className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg">
-        <p className="text-sm text-red-600 font-medium">Servicio REST:</p>
-        <ul className="text-xs text-red-600 mt-2 space-y-1">
-          <li>GET /api/v1/catalogos/sucursales</li>
-          <li>GET /api/v1/catalogos/subtipos-cuenta</li>
-        </ul>
-      </div>
-    </div>
-  );
-}
+function EditForm({edit,setEdit}:{edit:any;setEdit:(v:any)=>void}){const field=(label:string,key:string,type='text')=><div><Label>{label}</Label><Input type={type} className="mt-2" value={edit[key]??''} onChange={e=>setEdit({...edit,[key]:e.target.value})}/></div>;return <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{field('Nombre','name')}{edit.__tab==='accounts'&&field('Tipo base','baseType')}{edit.__tab==='transactions'&&field('Movimiento base','baseMovementType')}{edit.__tab==='institutions'&&<label className="flex items-center gap-2 mt-8"><input type="checkbox" checked={!!edit.banquito} onChange={e=>setEdit({...edit,banquito:e.target.checked})}/>Institución BanQuito</label>}{edit.__tab==='windows'&&<>{field('Dominio','operationalDomain')}{field('Inicio','startTime','time')}{field('Corte','cutoffTime','time')}{field('Fin','endTime','time')}{field('Días aplicables','applicableDays')}{field('Acción después del corte','actionAfterCutoff')}</>} {(edit.__tab==='accounts'||edit.__tab==='transactions')&&<div className="md:col-span-2">{field('Descripción','description')}</div>}</div>}

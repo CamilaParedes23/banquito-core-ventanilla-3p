@@ -1,139 +1,104 @@
 import { config } from '../config/env';
+import { SessionService } from './sessionService';
+import { generateUuid } from '../utils/formatters';
 
 export class ApiError extends Error {
   constructor(
     public status: number,
     public statusText: string,
-    public body?: any
+    public body?: any,
+    public correlationId?: string,
   ) {
-    super(`Error ${status}: ${statusText}`);
+    super(statusText || `Error HTTP ${status}`);
     this.name = 'ApiError';
   }
 }
 
-function getToken(): string | null {
-  return localStorage.getItem('banquito_token');
-}
-
-function buildHeaders(options?: {
+interface RequestOptions {
   idempotencyKey?: string;
   contentType?: string;
-}): HeadersInit {
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+function buildHeaders(options: RequestOptions = {}): Record<string, string> {
   const headers: Record<string, string> = {
-    'Content-Type': options?.contentType || 'application/json',
+    Accept: 'application/json',
+    'Content-Type': options.contentType || 'application/json',
+    'X-Correlation-Id': generateUuid(),
+    ...options.headers,
   };
 
-  const token = getToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  if (options?.idempotencyKey) {
-    headers['Idempotency-Key'] = options.idempotencyKey;
-  }
-
+  const token = SessionService.token();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
   return headers;
 }
 
-async function handleResponse<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    let body;
-    try {
-      body = await response.json();
-    } catch {
-      body = null;
-    }
-
-    if (response.status === 401) {
-      localStorage.removeItem('banquito_token');
-      localStorage.removeItem('banquito_user');
-      window.location.reload();
-    }
-
-    const errorMessage = body?.message || response.statusText;
-    throw new ApiError(response.status, errorMessage, body?.data || body);
-  }
-
-  if (response.status === 204) {
-    return {} as T;
-  }
-
-  const json = await response.json();
-
-  if (json !== null && typeof json === 'object' && 'success' in json && 'data' in json) {
-    if (!json.success) {
-      throw new ApiError(response.status, json.message || 'Error del servidor', json.data);
-    }
-    return json.data as T;
-  }
-
-  return json as T;
+async function parseBody(response: Response): Promise<any> {
+  const text = await response.text();
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return text; }
 }
 
-export async function get<T>(path: string, params?: Record<string, any>): Promise<T> {
-  let url = `${config.apiBaseUrl}${path}`;
+async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), options.timeoutMs || config.requestTimeoutMs);
+  if (options.signal) options.signal.addEventListener('abort', () => controller.abort(), { once: true });
 
-  if (params) {
-    const searchParams = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        searchParams.append(key, String(value));
-      }
+  try {
+    const response = await fetch(`${config.apiBaseUrl}${path}`, {
+      method,
+      headers: buildHeaders(options),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
     });
-    const queryString = searchParams.toString();
-    if (queryString) {
-      url += `?${queryString}`;
+
+    const parsed = await parseBody(response);
+    const correlationId = response.headers.get('X-Correlation-Id') || undefined;
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        SessionService.clear();
+        window.dispatchEvent(new CustomEvent('banquito:session-expired'));
+      }
+      const message = parsed?.message || parsed?.error || parsed?.title || response.statusText || 'No se pudo completar la operación';
+      throw new ApiError(response.status, message, parsed, correlationId);
     }
+
+    if (parsed && typeof parsed === 'object' && 'success' in parsed && 'data' in parsed) {
+      if (!parsed.success) throw new ApiError(response.status, parsed.message || 'Error del servidor', parsed.data, correlationId);
+      return parsed.data as T;
+    }
+    return parsed as T;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiError(408, 'La solicitud tardó demasiado. Verifique el estado del Core e intente nuevamente.');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
   }
-
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: buildHeaders(),
-  });
-
-  return handleResponse<T>(response);
 }
 
-export async function post<T>(
-  path: string,
-  body: any,
-  options?: { idempotencyKey?: string }
-): Promise<T> {
-  const response = await fetch(`${config.apiBaseUrl}${path}`, {
-    method: 'POST',
-    headers: buildHeaders(options),
-    body: JSON.stringify(body),
+function withParams(path: string, params?: Record<string, unknown>): string {
+  if (!params) return path;
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
   });
-
-  return handleResponse<T>(response);
+  const query = search.toString();
+  return query ? `${path}?${query}` : path;
 }
 
-export async function put<T>(path: string, body: any): Promise<T> {
-  const response = await fetch(`${config.apiBaseUrl}${path}`, {
-    method: 'PUT',
-    headers: buildHeaders(),
-    body: JSON.stringify(body),
-  });
-
-  return handleResponse<T>(response);
-}
-
-export async function patch<T>(path: string, body: any): Promise<T> {
-  const response = await fetch(`${config.apiBaseUrl}${path}`, {
-    method: 'PATCH',
-    headers: buildHeaders(),
-    body: JSON.stringify(body),
-  });
-
-  return handleResponse<T>(response);
-}
-
-export async function del<T>(path: string, body?: any): Promise<T> {
-  const response = await fetch(`${config.apiBaseUrl}${path}`, {
-    method: 'DELETE',
-    headers: buildHeaders(),
-    body: body ? JSON.stringify(body) : undefined,
-  });
-
-  return handleResponse<T>(response);
-}
+export const get = <T>(path: string, params?: Record<string, unknown>, options?: RequestOptions) =>
+  request<T>('GET', withParams(path, params), undefined, options);
+export const post = <T>(path: string, body?: unknown, options?: RequestOptions) =>
+  request<T>('POST', path, body, options);
+export const put = <T>(path: string, body?: unknown, options?: RequestOptions) =>
+  request<T>('PUT', path, body, options);
+export const patch = <T>(path: string, body?: unknown, options?: RequestOptions) =>
+  request<T>('PATCH', path, body, options);
+export const del = <T>(path: string, body?: unknown, options?: RequestOptions) =>
+  request<T>('DELETE', path, body, options);

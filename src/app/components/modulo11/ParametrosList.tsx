@@ -24,6 +24,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
   const [parametros, setParametros] = useState<ParametroCoreResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createFormData, setCreateFormData] = useState<ParametroCoreRequest>({
     code: '',
@@ -43,6 +44,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
   const handleEdit = (param: ParametroCoreResponse) => {
     setSelectedParam(param);
     setEditValue(param.value);
+    setModalError(null);
     setShowEditModal(true);
   };
 
@@ -65,7 +67,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
       setEditValue('');
       setError(null);
     } catch (err: any) {
-      alert(`Error al actualizar parámetro: ${err.message || 'Error desconocido'}`);
+      setModalError(`No se pudo actualizar el parámetro: ${err.message || 'Error desconocido'}`);
     } finally {
       setSubmitting(false);
     }
@@ -73,7 +75,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
 
   const handleCreate = async () => {
     if (!createFormData.code || !createFormData.name || !createFormData.value) {
-      alert('Los campos Código, Nombre y Valor son obligatorios.');
+      setModalError('Complete los campos Código, Nombre y Valor.');
       return;
     }
 
@@ -91,7 +93,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
       });
       setError(null);
     } catch (err: any) {
-      alert(`Error al crear parámetro: ${err.message || 'Error desconocido'}`);
+      setModalError(`No se pudo crear el parámetro: ${err.message || 'Error desconocido'}`);
     } finally {
       setSubmitting(false);
     }
@@ -105,6 +107,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
       dataType: 'STRING',
       description: '',
     });
+    setModalError(null);
     setShowCreateModal(true);
   };
 
@@ -268,6 +271,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
           <DialogHeader>
             <DialogTitle className="text-2xl text-[#0D1B4B]">Editar Parámetro</DialogTitle>
           </DialogHeader>
+          {modalError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{modalError}</div>}
           {selectedParam && (
             <div className="space-y-6 py-4">
               <div>
@@ -334,6 +338,7 @@ export default function ParametrosList({ navigate }: ParametrosListProps) {
               Complete los datos para registrar un nuevo parámetro del sistema.
             </DialogDescription>
           </DialogHeader>
+          {modalError && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{modalError}</div>}
           <div className="space-y-4 py-4">
             <div>
               <Label>Código *</Label>

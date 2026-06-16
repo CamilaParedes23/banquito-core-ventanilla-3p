@@ -1,295 +1,41 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Building2, CheckCircle2, Search, UserRound } from 'lucide-react';
+import { ClienteService, getNombreCompleto, ClienteDetalleResponse } from '../../services/clienteService';
+import { CuentaService } from '../../services/cuentaService';
+import { CatalogoService, SubtipoCuentaResponse, SucursalResponse } from '../../services/catalogoService';
+import { formatCurrency, humanizeCode } from '../../utils/formatters';
+import { parseApiError } from '../../utils/apiErrors';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { Search } from 'lucide-react';
-import { ClienteService, getNombreCompleto } from '../../services/clienteService';
-import type { ClienteDetalleResponse } from '../../services/clienteService';
-import { CuentaService } from '../../services/cuentaService';
-import { SucursalService } from '../../services/sucursalService';
-import type { SucursalResponse } from '../../services/sucursalService';
 
-interface CuentaAperturaFormProps {
-  navigate: (screen: string, id?: string) => void;
-  clienteId?: string;
-}
+interface Props { navigate: (screen: string, id?: string) => void; clienteId?: string; }
 
-const SUBTIPOS_CUENTA = [
-  { code: 'AHO_STD', nombre: 'Cuenta de Ahorros Estándar' },
-  { code: 'COR_STD', nombre: 'Cuenta Corriente Estándar' },
-  { code: 'COR_NOM', nombre: 'Cuenta de Nómina' },
-];
+export default function CuentaAperturaForm({ navigate, clienteId }: Props) {
+  const [identification,setIdentification]=useState(''); const [customer,setCustomer]=useState<ClienteDetalleResponse|null>(null);
+  const [branches,setBranches]=useState<SucursalResponse[]>([]); const [subtypes,setSubtypes]=useState<SubtipoCuentaResponse[]>([]);
+  const [branchCode,setBranchCode]=useState(''); const [subtypeCode,setSubtypeCode]=useState(''); const [initialBalance,setInitialBalance]=useState('0.00');
+  const [alias,setAlias]=useState(''); const [purpose,setPurpose]=useState('GENERAL'); const [favorite,setFavorite]=useState(false); const [mainMassPayment,setMainMassPayment]=useState(false);
+  const [loadingCatalogs,setLoadingCatalogs]=useState(true); const [searching,setSearching]=useState(false); const [submitting,setSubmitting]=useState(false); const [error,setError]=useState('');
 
-export default function CuentaAperturaForm({ navigate, clienteId }: CuentaAperturaFormProps) {
-  const [identificacion, setIdentificacion] = useState('');
-  const [buscandoCliente, setBuscandoCliente] = useState(false);
-  const [clienteEncontrado, setClienteEncontrado] = useState<ClienteDetalleResponse | null>(null);
-  const [errorCliente, setErrorCliente] = useState<string | null>(null);
+  useEffect(()=>{Promise.all([CatalogoService.obtenerSucursales('ACTIVA'),CatalogoService.obtenerSubtiposCuenta(undefined,'ACTIVO')]).then(([b,s])=>{setBranches(b);setSubtypes(s)}).catch((err)=>setError(err?.message||'No se pudieron cargar los catálogos de apertura.')).finally(()=>setLoadingCatalogs(false));},[]);
+  useEffect(()=>{if(!clienteId)return;setSearching(true);ClienteService.obtenerPorUuid(clienteId).then(data=>{setCustomer(data);setIdentification(data.identification)}).catch(err=>setError(err?.message||'No se pudo cargar el cliente.')).finally(()=>setSearching(false));},[clienteId]);
+  useEffect(()=>{if(customer?.customerType==='NATURAL'){setPurpose('GENERAL');setMainMassPayment(false);setFavorite(false)}},[customer?.customerType]);
 
-  const [sucursales, setSucursales] = useState<SucursalResponse[]>([]);
-  const [sucursalId, setSucursalId] = useState('');
-  const [subtipoCuentaCode, setSubtipoCuentaCode] = useState('AHO_STD');
-  const [permiteSobregiro, setPermiteSobregiro] = useState(false);
+  const selectedSubtype=useMemo(()=>subtypes.find(i=>i.code===subtypeCode),[subtypes,subtypeCode]);
+  const isCompany=customer?.customerType==='JURIDICO';
+  const searchCustomer=async()=>{if(!identification.trim())return;setSearching(true);setError('');setCustomer(null);try{const basic=await ClienteService.obtenerPorIdentificacion(identification.trim());setCustomer(await ClienteService.obtenerPorUuid(basic.customerUuid));}catch(err:any){setError(err?.status===404?'No existe un cliente con esa identificación.':err?.message||'No se pudo buscar el cliente.')}finally{setSearching(false)}};
+  const submit=async(e:React.FormEvent)=>{e.preventDefault();setError('');if(!customer||!branchCode||!subtypeCode){setError('Seleccione cliente, sucursal y producto de cuenta.');return}const amount=Number(initialBalance||0);if(!Number.isFinite(amount)||amount<0){setError('El saldo inicial no es válido.');return}if(isCompany&&mainMassPayment&&!customer.massPaymentsEnabled){setError('La empresa todavía no está habilitada para pagos masivos. Active el servicio desde su ficha antes de asignar una cuenta matriz.');return}setSubmitting(true);try{const account=await CuentaService.abrir({customerUuid:customer.customerUuid,identification:customer.identification,holderName:getNombreCompleto(customer),branchCode,subtypeCode,initialBalance:amount,favoritePaymentAccount:isCompany?favorite:false,massPaymentMainAccount:isCompany?mainMassPayment:false,accountPurpose:isCompany?purpose:'GENERAL',operationalAlias:alias.trim()||undefined});navigate('cuenta-ficha',account.accountNumber)}catch(err:any){const parsed=parseApiError(err,'No fue posible abrir la cuenta.');setError(parsed.message+(parsed.correlationId?` Referencia: ${parsed.correlationId}`:''))}finally{setSubmitting(false)}};
 
-  const [abriendo, setAbriendo] = useState(false);
-  const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
-  const [errores, setErrores] = useState<Record<string, string>>({});
-  useEffect(() => {
-    SucursalService.listarActivas()
-      .then(setSucursales)
-      .catch(() => setSucursales([]));
-  }, []);
-  useEffect(() => {
-    if (clienteId) {
-      setBuscandoCliente(true);
-      setErrorCliente(null);
-      ClienteService.obtenerPorUuid(clienteId)
-        .then((cliente) => {
-          setClienteEncontrado(cliente);
-          setIdentificacion(cliente.identification);
-        })
-        .catch((err) => {
-          setErrorCliente('Error al cargar el cliente: ' + (err?.message || 'Desconocido'));
-        })
-        .finally(() => {
-          setBuscandoCliente(false);
-        });
-    }
-  }, [clienteId]);
-  const buscarCliente = async () => {
-    if (!identificacion.trim()) return;
-    setBuscandoCliente(true);
-    setErrorCliente(null);
-    setClienteEncontrado(null);
-    setErrorGeneral(null);
-
-    try {
-      const cliente = await ClienteService.obtenerPorIdentificacion(identificacion.trim());
-      setClienteEncontrado(cliente as any);
-    } catch (err: any) {
-      if (err?.status === 404) {
-        setErrorCliente('No se encontró un cliente con esa identificación.');
-      } else {
-        setErrorCliente(err?.message || 'Error al buscar el cliente.');
-      }
-    } finally {
-      setBuscandoCliente(false);
-    }
-  };
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorGeneral(null);
-    const nuevos: Record<string, string> = {};
-
-    if (!clienteEncontrado) {
-      nuevos.identificacion = 'Primero busque y seleccione un cliente.';
-    }
-    if (!sucursalId) {
-      nuevos.sucursalId = 'Seleccione una sucursal.';
-    }
-    if (!subtipoCuentaCode) {
-      nuevos.subtipoCuentaCode = 'Seleccione el tipo de cuenta.';
-    }
-
-    setErrores(nuevos);
-    if (Object.keys(nuevos).length > 0) return;
-
-    setAbriendo(true);
-    try {
-      const cuenta = await CuentaService.abrir({
-        customerUuid: clienteEncontrado!.customerUuid,
-        identification: clienteEncontrado!.identification,
-        holderName: getNombreCompleto(clienteEncontrado!),
-        branchCode: sucursalId,
-        subtypeCode: subtipoCuentaCode,
-        initialBalance: 0,
-        favoritePaymentAccount: false,
-        massPaymentMainAccount: false,
-      });
-      navigate('cuenta-ficha', cuenta.accountNumber);
-    } catch (err: any) {
-      setErrorGeneral(
-        err?.statusText || err?.message || 'No se pudo abrir la cuenta. Intente de nuevo.'
-      );
-    } finally {
-      setAbriendo(false);
-    }
-  };
-
-  // ── Render ────────────────────────────────────────────────────────────────
-
-  return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Apertura de Cuenta</h1>
-        <p className="text-gray-600">Crear una nueva cuenta bancaria para un cliente</p>
-      </div>
-
-      <Card className="max-w-4xl">
-        <CardHeader>
-          <CardTitle className="text-[#0D1B4B]">Datos de la Cuenta</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-
-            {errorGeneral && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-                ⚠️ {errorGeneral}
-              </div>
-            )}
-
-            {/* Búsqueda de cliente */}
-            <div>
-              <Label>Cliente (Cédula / RUC / Pasaporte)</Label>
-              {!clienteId ? (
-                <>
-                  <div className="flex gap-2 mt-2">
-                    <Input
-                      value={identificacion}
-                      onChange={(e) => {
-                        setIdentificacion(e.target.value);
-                        setClienteEncontrado(null);
-                        setErrorCliente(null);
-                        setErrores((prev) => ({ ...prev, identificacion: '' }));
-                      }}
-                      placeholder="Ingrese cédula o RUC del cliente..."
-                      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), buscarCliente())}
-                      className={errores.identificacion ? 'border-red-400' : ''}
-                    />
-                    <button
-                      type="button"
-                      onClick={buscarCliente}
-                      disabled={!identificacion.trim() || buscandoCliente}
-                      className="px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
-                    >
-                      <Search className="w-4 h-4" />
-                      {buscandoCliente ? 'Buscando...' : 'Buscar'}
-                    </button>
-                  </div>
-                  {errores.identificacion && (
-                    <p className="text-xs text-red-600 mt-1">{errores.identificacion}</p>
-                  )}
-                  {errorCliente && (
-                    <div className="mt-2 p-2 bg-orange-50 border border-orange-200 rounded text-sm text-orange-700">
-                      {errorCliente}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <Input
-                  value={identificacion}
-                  disabled
-                  className="mt-2 bg-gray-100 font-semibold text-lg"
-                />
-              )}
-              {clienteEncontrado && (
-                <div className="mt-2 p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                  <p className="text-sm font-medium text-blue-800">Cliente encontrado:</p>
-                  <p className="text-sm text-blue-700 mt-1">
-                    <span className="font-medium">{getNombreCompleto(clienteEncontrado)}</span>
-                    {' · '}
-                    {clienteEncontrado.identificationType}: {clienteEncontrado.identification}
-                    {' · '}
-                    Estado: {String(clienteEncontrado.status)}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Campos del formulario — solo aparecen cuando se encontró un cliente */}
-            {clienteEncontrado && (
-              <>
-                <div>
-                  <Label>Sucursal *</Label>
-                  <select
-                    value={sucursalId}
-                    onChange={(e) => {
-                      setSucursalId(e.target.value);
-                      setErrores((prev) => ({ ...prev, sucursalId: '' }));
-                    }}
-                    className={`w-full mt-2 px-3 py-2 border rounded-lg ${errores.sucursalId ? 'border-red-400' : ''}`}
-                  >
-                    <option value="">Seleccione una sucursal...</option>
-                    {sucursales.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.name} — {s.city}
-                      </option>
-                    ))}
-                  </select>
-                  {errores.sucursalId && (
-                    <p className="text-xs text-red-600 mt-1">{errores.sucursalId}</p>
-                  )}
-                </div>
-
-                <div>
-                  <Label>Tipo de Cuenta *</Label>
-                  <select
-                    value={subtipoCuentaCode}
-                    onChange={(e) => {
-                      setSubtipoCuentaCode(e.target.value);
-                      setErrores((prev) => ({ ...prev, subtipoCuentaCode: '' }));
-                    }}
-                    className={`w-full mt-2 px-3 py-2 border rounded-lg ${errores.subtipoCuentaCode ? 'border-red-400' : ''}`}
-                  >
-                    {SUBTIPOS_CUENTA.map((s) => (
-                      <option key={s.code} value={s.code}>
-                        {s.nombre}
-                      </option>
-                    ))}
-                  </select>
-                  {errores.subtipoCuentaCode && (
-                    <p className="text-xs text-red-600 mt-1">{errores.subtipoCuentaCode}</p>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="sobregiro"
-                    checked={permiteSobregiro}
-                    onChange={(e) => setPermiteSobregiro(e.target.checked)}
-                    className="w-4 h-4"
-                  />
-                  <Label htmlFor="sobregiro" className="cursor-pointer">
-                    Permitir sobregiro
-                  </Label>
-                </div>
-
-                <div className="flex gap-4 mt-6">
-                  <button
-                    type="button"
-                    onClick={() => navigate('cuentas')}
-                    disabled={abriendo}
-                    className="px-6 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 disabled:opacity-50"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={abriendo}
-                    className="px-6 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] disabled:opacity-50"
-                  >
-                    {abriendo ? 'Abriendo cuenta...' : 'Abrir Cuenta'}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* Botón cancelar cuando no hay cliente aún */}
-            {!clienteEncontrado && (
-              <div className="flex gap-4 mt-4">
-                <button
-                  type="button"
-                  onClick={() => navigate('cuentas')}
-                  className="px-6 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400"
-                >
-                  Cancelar
-                </button>
-              </div>
-            )}
-          </form>
-        </CardContent>
-      </Card>
-    </div>
-  );
+  return <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full"><button onClick={()=>navigate('cuentas')} className="inline-flex items-center gap-2 text-[#062A66] font-semibold mb-4"><ArrowLeft className="w-4 h-4"/>Volver a cuentas</button>
+    <div className="mb-6"><p className="text-xs font-bold tracking-[0.18em] text-[#D4A62A] uppercase">Clientes y cuentas</p><h1 className="text-3xl font-bold text-[#062A66]">Apertura de cuenta</h1><p className="text-slate-600 mt-1">La cuenta se vincula al cliente titular. En empresas, el representante legal valida la relación, pero no es titular de la cuenta.</p></div>
+    <Card className="max-w-5xl border-slate-200"><CardHeader><CardTitle className="text-[#062A66]">Datos de la nueva cuenta</CardTitle></CardHeader><CardContent>{error&&<div className="mb-5 bg-red-50 border border-red-200 rounded-xl p-4 text-red-800">{error}</div>}
+      <form onSubmit={submit} className="space-y-6"><section className="rounded-xl bg-slate-50 border border-slate-200 p-4"><h2 className="font-bold text-[#062A66] mb-3">1. Titular</h2>{!clienteId&&<div className="flex flex-col sm:flex-row gap-2"><Input value={identification} onChange={e=>{setIdentification(e.target.value);setCustomer(null)}} placeholder="Cédula, RUC o pasaporte" onKeyDown={e=>e.key==='Enter'&&(e.preventDefault(),searchCustomer())}/><button type="button" onClick={searchCustomer} disabled={searching||!identification.trim()} className="px-5 py-2.5 bg-[#062A66] text-white rounded-lg font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"><Search className="w-4 h-4"/>{searching?'Buscando...':'Buscar'}</button></div>}
+      {customer&&<div className="mt-3 bg-white border border-emerald-200 rounded-xl p-4 flex items-start gap-3"><div className={`w-10 h-10 rounded-lg flex items-center justify-center ${isCompany?'bg-amber-50 text-amber-700':'bg-blue-50 text-blue-700'}`}>{isCompany?<Building2 className="w-5 h-5"/>:<UserRound className="w-5 h-5"/>}</div><div className="flex-1"><p className="font-bold text-slate-800">{getNombreCompleto(customer)}</p><p className="text-sm text-slate-600">{humanizeCode(customer.identificationType)}: {customer.identification} · {isCompany?'Empresa':'Persona natural'} · {humanizeCode(customer.status)}</p>{isCompany&&<p className="text-xs text-slate-500 mt-1">Representante: {customer.legalPerson?.legalRepresentativeIdentification||'No disponible'} · Pagos masivos: {customer.massPaymentsEnabled?'Habilitados':'No habilitados'}</p>}</div><CheckCircle2 className="w-5 h-5 text-emerald-600"/></div>}</section>
+      {customer&&<><section className="grid grid-cols-1 md:grid-cols-2 gap-4"><div><Label>Sucursal de apertura *</Label><select value={branchCode} onChange={e=>setBranchCode(e.target.value)} className="w-full mt-2 px-3 py-2.5 border rounded-lg" disabled={loadingCatalogs}><option value="">Seleccione una sucursal</option>{branches.map(b=><option key={b.code} value={b.code}>{b.name}{b.city?` · ${b.city}`:''}</option>)}</select></div><div><Label>Producto de cuenta *</Label><select value={subtypeCode} onChange={e=>setSubtypeCode(e.target.value)} className="w-full mt-2 px-3 py-2.5 border rounded-lg" disabled={loadingCatalogs}><option value="">Seleccione un producto</option>{subtypes.map(s=><option key={s.code} value={s.code}>{s.name} · {humanizeCode(s.baseType)}</option>)}</select>{selectedSubtype?.description&&<p className="text-xs text-slate-500 mt-1">{selectedSubtype.description}</p>}<p className="text-xs text-amber-700 mt-1">El catálogo actual no informa elegibilidad por tipo de cliente; el Core debe incorporar ese metadato para filtrar productos con precisión.</p></div></section>
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4"><div><Label>Saldo inicial</Label><div className="relative mt-2"><span className="absolute left-3 top-2.5 text-slate-500">$</span><Input className="pl-7" type="number" min="0" step="0.01" value={initialBalance} onChange={e=>setInitialBalance(e.target.value)}/></div></div><div><Label>Alias de la cuenta</Label><Input className="mt-2" value={alias} onChange={e=>setAlias(e.target.value)} placeholder={isCompany?'Ej. Cuenta operativa':'Ej. Cuenta principal'}/></div>{isCompany?<div><Label>Propósito empresarial</Label><select value={purpose} onChange={e=>setPurpose(e.target.value)} className="w-full mt-2 px-3 py-2.5 border rounded-lg"><option value="GENERAL">Uso general</option><option value="OPERATIVA">Operativa</option><option value="NOMINA">Nómina</option><option value="IMPUESTOS">Impuestos</option></select></div>:<div className="rounded-lg bg-blue-50 border border-blue-100 p-3 text-sm text-blue-900"><p className="font-semibold">Cuenta personal</p><p className="text-xs mt-1">No requiere propósito empresarial ni configuración del Switch.</p></div>}</section>
+      {isCompany&&<section className="rounded-xl border border-slate-200 p-4"><h2 className="font-bold text-[#062A66] mb-3">Configuración empresarial</h2><div className="grid grid-cols-1 md:grid-cols-2 gap-3"><label className="flex items-start gap-3 p-3 rounded-lg bg-slate-50"><input type="checkbox" checked={favorite} onChange={e=>setFavorite(e.target.checked)} className="mt-1"/><span><span className="font-semibold block">Cuenta preferida</span><span className="text-xs text-slate-500">Cuenta empresarial prioritaria para procesos automatizados.</span></span></label><label className={`flex items-start gap-3 p-3 rounded-lg ${customer.massPaymentsEnabled?'bg-slate-50':'bg-slate-100 opacity-60'}`}><input type="checkbox" disabled={!customer.massPaymentsEnabled} checked={mainMassPayment} onChange={e=>setMainMassPayment(e.target.checked)} className="mt-1"/><span><span className="font-semibold block">Cuenta matriz de pagos masivos</span><span className="text-xs text-slate-500">Disponible solo si la empresa tiene habilitado el servicio del Switch.</span></span></label></div></section>}
+      <div className="flex justify-end gap-3"><button type="button" onClick={()=>navigate('cuentas')} className="px-5 py-2.5 border rounded-lg font-semibold">Cancelar</button><button type="submit" disabled={submitting||loadingCatalogs} className="px-6 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{submitting?'Abriendo cuenta...':'Confirmar apertura'}</button></div></>}
+      </form></CardContent></Card>
+  </div>;
 }

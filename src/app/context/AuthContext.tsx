@@ -1,157 +1,266 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useState, ReactNode } from 'react';
 import { config } from '../config/env';
+import { AuthService } from '../services/authService';
+import { SessionService, StoredSession } from '../services/sessionService';
 
-export type UserRole = 'CAJERO' | 'SUPERVISOR_AGENCIA' | 'ADMIN_CORE' | 'AUDITOR' | 'EMPRESA';
+export type UiRole = 'CAJERO' | 'SUPERVISOR_AGENCIA' | 'ADMIN_CORE' | 'OPERADOR_CONTABLE' | 'AUDITOR';
 
-interface User {
-  id: string;
-  nombreCompleto: string;
-  usuario: string;
-  rol: UserRole;
-  clienteId?: number;
-  identificacion?: string;
-  sucursal?: {
-    id: string;
-    nombre: string;
-  };
+export interface AuthUser {
+  subject: string;
+  username: string;
+  actorType: string;
+  roles: string[];
+  scopes: string[];
+  uiRoles: UiRole[];
 }
 
 interface AuthContextType {
-  user: User | null;
+  user: AuthUser | null;
   token: string | null;
-  login: (usuario: string, password: string) => Promise<void>;
-  logout: () => void;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  renewSession: () => Promise<boolean>;
   isAuthenticated: boolean;
-  hasRole: (roles: UserRole[]) => boolean;
+  isInitializing: boolean;
+  sessionExpiresAt: number | null;
+  sessionWarning: boolean;
+  hasRole: (roles: UiRole[]) => boolean;
+  hasBackendRole: (roles: string[]) => boolean;
+  hasScope: (scopes: string[]) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+const INTERNAL_ROLES = new Set([
+  'ADMIN_SEGURIDAD', 'ADMIN_CORE', 'CAJERO', 'SUPERVISOR', 'SUPERVISOR_AGENCIA',
+  'OPERADOR_CONTABLE', 'AUDITOR', 'AUDITOR_CORE',
+]);
 
-  useEffect(() => {
-    localStorage.removeItem('banquito_token');
-    localStorage.removeItem('banquito_user');
+function toUiRoles(roles: string[]): UiRole[] {
+  const mapped = new Set<UiRole>();
+  roles.forEach((role) => {
+    switch (role.toUpperCase()) {
+      case 'ADMIN_SEGURIDAD':
+      case 'ADMIN_CORE': mapped.add('ADMIN_CORE'); break;
+      case 'CAJERO': mapped.add('CAJERO'); break;
+      case 'SUPERVISOR':
+      case 'SUPERVISOR_AGENCIA': mapped.add('SUPERVISOR_AGENCIA'); break;
+      case 'OPERADOR_CONTABLE': mapped.add('OPERADOR_CONTABLE'); break;
+      case 'AUDITOR':
+      case 'AUDITOR_CORE': mapped.add('AUDITOR'); break;
+    }
+  });
+  return [...mapped];
+}
+
+function fromStoredSession(session: StoredSession): AuthUser {
+  return {
+    subject: session.subject || '',
+    username: session.username,
+    actorType: session.actorType,
+    roles: session.roles || [],
+    scopes: session.scopes || [],
+    uiRoles: toUiRoles(session.roles || []),
+  };
+}
+
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const [session, setSession] = useState<StoredSession | null>(() => SessionService.load());
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    const stored = SessionService.load();
+    return stored && !SessionService.isExpired(stored) ? fromStoredSession(stored) : null;
+  });
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [sessionWarning, setSessionWarning] = useState(false);
+
+  const clearSession = useCallback(() => {
+    SessionService.clear();
+    setSession(null);
+    setUser(null);
+    setSessionWarning(false);
   }, []);
 
-  const login = async (usuario: string, password: string) => {
-    if (config.mockAuthEnabled) {
-      const MOCK_USERS: Record<string, { nombreCompleto: string; rol: UserRole; sucursal: { id: string; nombre: string } }> = {
-        'admin':          { nombreCompleto: 'Administrador General Core BanQuito', rol: 'ADMIN_CORE',         sucursal: { id: '1', nombre: 'Sucursal Quito Norte' } },
-        'cajero.norte':   { nombreCompleto: 'Carolina Andrade - Cajera Norte',     rol: 'CAJERO',             sucursal: { id: '1', nombre: 'Sucursal Quito Norte' } },
-        'supervisor.sur': { nombreCompleto: 'Miguel Cevallos - Supervisor Sur',    rol: 'SUPERVISOR_AGENCIA', sucursal: { id: '2', nombre: 'Sucursal Quito Sur' } },
-        'auditor.core':   { nombreCompleto: 'Valeria Morales - Auditoria Core',    rol: 'AUDITOR',            sucursal: { id: '1', nombre: 'Sucursal Quito Norte' } },
-      };
+  const persistSession = useCallback((input: {
+    token: string;
+    refreshToken?: string;
+    sessionUuid?: string;
+    expiresInSeconds?: number;
+    me: Awaited<ReturnType<typeof AuthService.me>>;
+  }) => {
+    const saved = SessionService.save({
+      accessToken: input.token,
+      refreshToken: input.refreshToken,
+      sessionUuid: input.sessionUuid,
+      subject: input.me.subject,
+      actorType: input.me.actorType,
+      username: input.me.username,
+      roles: input.me.roles || [],
+      scopes: input.me.scopes || [],
+      expiresInSeconds: input.expiresInSeconds || config.sessionFallbackSeconds,
+    });
+    setSession(saved);
+    setUser(fromStoredSession(saved));
+    setSessionWarning(false);
+  }, []);
 
-      const key = usuario.toLowerCase().trim();
-      const mockData = MOCK_USERS[key];
-
-      if (!mockData) {
-        throw new Error(`Usuario no reconocido en modo demo. Use: ${Object.keys(MOCK_USERS).join(', ')}`);
-      }
-
-      const mockToken = `jwt_mock_${Date.now()}`;
-      const mockUser: User = {
-        id: String(Object.keys(MOCK_USERS).indexOf(key) + 1),
-        nombreCompleto: mockData.nombreCompleto,
-        usuario: key,
-        rol: mockData.rol,
-        sucursal: mockData.sucursal,
-      };
-
-      localStorage.setItem('banquito_token', mockToken);
-      localStorage.setItem('banquito_user', JSON.stringify(mockUser));
-      setToken(mockToken);
-      setUser(mockUser);
-    } else {
-      const response = await fetch(`${config.apiBaseUrl}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: usuario, password }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Credenciales inválidas');
-      }
-
-      const data = await response.json();
-      
-      // Guardar el token real del backend
-      const realToken = data.accessToken;
-      localStorage.setItem('banquito_token', realToken);
-      
-      // Mapear roles del backend a roles del frontend
-      const backendRoles = data.roles || [];
-      let userRole: UserRole;
-
-      if (backendRoles.includes('ADMIN_SEGURIDAD') || backendRoles.includes('ADMIN_CORE')) {
-        userRole = 'ADMIN_CORE';
-      } else if (backendRoles.includes('SUPERVISOR')) {
-        userRole = 'SUPERVISOR_AGENCIA';
-      } else if (backendRoles.includes('AUDITOR')) {
-        userRole = 'AUDITOR';
-      } else if (backendRoles.includes('CAJERO')) {
-        userRole = 'CAJERO';
-      } else if (backendRoles.includes('OPERADOR_CONTABLE')) {
-        userRole = 'ADMIN_CORE';
-      } else if (backendRoles.includes('CLIENTE_PERSONA')) {
-        userRole = 'EMPRESA';
-      } else if (backendRoles.includes('CLIENTE_EMPRESA')) {
-        userRole = 'EMPRESA';
-      } else {
-        throw new Error('Solo personal autorizado');
-      }
-
-      const mockUser: User = {
-        id: data.actorUuid,
-        nombreCompleto: usuario, // El backend no retorna nombre, usar username
-        usuario: usuario,
-        rol: userRole,
-        clienteId: undefined,
-        identificacion: undefined,
-        sucursal: undefined,
-      };
-
-      localStorage.setItem('banquito_user', JSON.stringify(mockUser));
-
-      setToken(realToken);
-      setUser(mockUser);
+  const validateInternalAccess = useCallback((actorType: string, roles: string[]) => {
+    const normalizedActor = (actorType || '').toUpperCase();
+    const hasInternalRole = roles.some((role) => INTERNAL_ROLES.has(role.toUpperCase()));
+    if (normalizedActor === 'CLIENTE' || roles.some((role) => role.startsWith('CLIENTE_'))) {
+      throw new Error('Este portal es exclusivo para personal autorizado del Banco BanQuito.');
     }
-  };
+    if (!hasInternalRole) {
+      throw new Error('El usuario no tiene un rol operativo habilitado para Ventanilla o Backoffice.');
+    }
+  }, []);
 
-  const logout = () => {
-    localStorage.removeItem('banquito_token');
-    localStorage.removeItem('banquito_user');
-    setToken(null);
-    setUser(null);
-  };
+  const login = useCallback(async (username: string, password: string) => {
+    const cleanUsername = username.trim();
+    if (!cleanUsername || !password) throw new Error('Ingrese usuario y contraseña.');
 
-  const hasRole = (roles: UserRole[]): boolean => {
-    if (!user) return false;
-    return roles.includes(user.rol);
-  };
+    if (config.mockAuthEnabled) {
+      throw new Error('El modo mock está deshabilitado para esta entrega. Utilice datos reales del Core.');
+    }
 
-  return (
-    <AuthContext.Provider value={{
-      user,
-      token,
-      login,
-      logout,
-      isAuthenticated: !!token && !!user,
-      hasRole
-    }}>
-      {children}
-    </AuthContext.Provider>
-  );
+    const loginResponse = await AuthService.login(cleanUsername, password);
+    // Se guarda temporalmente para poder consultar /auth/me.
+    SessionService.save({
+      accessToken: loginResponse.accessToken,
+      refreshToken: loginResponse.refreshToken,
+      sessionUuid: loginResponse.sessionUuid,
+      subject: loginResponse.actorUuid || loginResponse.subject || '',
+      actorType: loginResponse.actorType || 'EMPLEADO',
+      username: cleanUsername,
+      roles: loginResponse.roles || [],
+      scopes: loginResponse.scopes || [],
+      expiresInSeconds: loginResponse.expiresInSeconds || loginResponse.expiresIn || config.sessionFallbackSeconds,
+    });
+
+    try {
+      const me = await AuthService.me();
+      validateInternalAccess(me.actorType, me.roles || []);
+      persistSession({
+        token: loginResponse.accessToken,
+        refreshToken: loginResponse.refreshToken,
+        sessionUuid: loginResponse.sessionUuid,
+        expiresInSeconds: loginResponse.expiresInSeconds || loginResponse.expiresIn,
+        me,
+      });
+    } catch (error) {
+      clearSession();
+      throw error;
+    }
+  }, [clearSession, persistSession, validateInternalAccess]);
+
+  const renewSession = useCallback(async (): Promise<boolean> => {
+    const current = SessionService.load();
+    if (!current?.refreshToken) return false;
+    try {
+      const refreshed = await AuthService.refresh(current.refreshToken);
+      const temporary = SessionService.save({
+        ...current,
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || current.refreshToken,
+        sessionUuid: refreshed.sessionUuid || current.sessionUuid,
+        expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn || config.sessionFallbackSeconds,
+      });
+      setSession(temporary);
+      const me = await AuthService.me();
+      validateInternalAccess(me.actorType, me.roles || []);
+      persistSession({
+        token: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || current.refreshToken,
+        sessionUuid: refreshed.sessionUuid || current.sessionUuid,
+        expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn,
+        me,
+      });
+      return true;
+    } catch {
+      clearSession();
+      return false;
+    }
+  }, [clearSession, persistSession, validateInternalAccess]);
+
+  const logout = useCallback(async () => {
+    const current = SessionService.load();
+    try {
+      if (current) await AuthService.logout(current.sessionUuid, current.refreshToken);
+    } catch {
+      // El cierre local siempre debe completarse aunque el backend no responda.
+    } finally {
+      clearSession();
+    }
+  }, [clearSession]);
+
+  useEffect(() => {
+    const initialize = async () => {
+      const stored = SessionService.load();
+      if (!stored || SessionService.isExpired(stored)) {
+        clearSession();
+        setIsInitializing(false);
+        return;
+      }
+      try {
+        const me = await AuthService.me();
+        validateInternalAccess(me.actorType, me.roles || []);
+        persistSession({
+          token: stored.accessToken,
+          refreshToken: stored.refreshToken,
+          sessionUuid: stored.sessionUuid,
+          expiresInSeconds: Math.max(1, Math.round((stored.expiresAt - Date.now()) / 1000)),
+          me,
+        });
+      } catch {
+        clearSession();
+      } finally {
+        setIsInitializing(false);
+      }
+    };
+    initialize();
+  }, [clearSession, persistSession, validateInternalAccess]);
+
+  useEffect(() => {
+    const onExpired = () => clearSession();
+    window.addEventListener('banquito:session-expired', onExpired);
+    return () => window.removeEventListener('banquito:session-expired', onExpired);
+  }, [clearSession]);
+
+  useEffect(() => {
+    if (!session) return;
+    const check = async () => {
+      const remaining = session.expiresAt - Date.now();
+      if (remaining <= 0) {
+        const renewed = await renewSession();
+        if (!renewed) clearSession();
+      } else if (remaining <= config.sessionWarningSeconds * 1000) {
+        setSessionWarning(true);
+      }
+    };
+    check();
+    const interval = window.setInterval(check, 15000);
+    return () => window.clearInterval(interval);
+  }, [session, renewSession, clearSession]);
+
+  const value = useMemo<AuthContextType>(() => ({
+    user,
+    token: session?.accessToken || null,
+    login,
+    logout,
+    renewSession,
+    isAuthenticated: !!user && !!session && !SessionService.isExpired(session),
+    isInitializing,
+    sessionExpiresAt: session?.expiresAt || null,
+    sessionWarning,
+    hasRole: (roles) => !!user && roles.some((role) => user.uiRoles.includes(role)),
+    hasBackendRole: (roles) => !!user && roles.some((role) => user.roles.includes(role)),
+    hasScope: (scopes) => !!user && scopes.every((scope) => user.scopes.includes(scope)),
+  }), [user, session, login, logout, renewSession, isInitializing, sessionWarning]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error('useAuth debe utilizarse dentro de AuthProvider');
   return context;
 };

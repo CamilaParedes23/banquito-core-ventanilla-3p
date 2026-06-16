@@ -88,4 +88,7 @@ export const CuentaService = {
 
   obtenerMovimientos: (numeroCuenta: string) =>
     get<MovimientoResponse[]>(`/accounts/${numeroCuenta}/transactions`),
+
+  actualizarConfiguracionPagos: (numeroCuenta: string, data: { favoritePaymentAccount?: boolean; massPaymentMainAccount?: boolean; accountPurpose?: string; operationalAlias?: string }) =>
+    patch<CuentaResponse>(`/accounts/${numeroCuenta}/payment-settings`, data),
 };

@@ -1,20 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ClienteService } from '../../services/clienteService';
+import { parseApiError } from '../../utils/apiErrors';
 import type { ClienteJuridicoRequest } from '../../services/clienteService';
 import type { ClienteResponse } from '../../services/clienteService';
 
 interface ClienteJuridicoFormProps {
   navigate: (screen: string, id?: string) => void;
 }
-
-const SUBTIPO_MAP: Record<string, string> = {
-  PYME: 'JUR_PYME',
-  GOBIERNO: 'JUR_PYME',
-  CORPORATIVO: 'JUR_CORPORATIVO',
-};
 
 export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormProps) {
   const [formData, setFormData] = useState({
@@ -25,8 +20,22 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
     correo: '',
     telefono: '',
     direccion: '',
-    segmento: 'PYME',
+    segmento: '',
   });
+
+  const [subtipos, setSubtipos] = useState<Array<{ code: string; name: string; description?: string }>>([]);
+  const [cargandoSubtipos, setCargandoSubtipos] = useState(true);
+
+  useEffect(() => {
+    ClienteService.listarSubtipos('JURIDICO')
+      .then((items) => {
+        const mapped = items.map((item) => ({ code: item.code || '', name: item.name || item.description || item.code || '', description: item.description })).filter((item) => item.code);
+        setSubtipos(mapped);
+        if (mapped.length) setFormData((current) => ({ ...current, segmento: current.segmento || mapped[0].code }));
+      })
+      .catch(() => setSubtipos([]))
+      .finally(() => setCargandoSubtipos(false));
+  }, []);
 
   const [guardando, setGuardando] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -109,12 +118,13 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
     if (!validar()) return;
 
     const request: ClienteJuridicoRequest = {
-      subtypeCode: SUBTIPO_MAP[formData.segmento] ?? 'JUR_PYME',
+      subtypeCode: formData.segmento,
       identificationType: 'RUC',
       identification: formData.ruc.trim(),
       businessName: formData.razonSocial.trim(),
       incorporationDate: formData.fechaConstitucion || '',
       legalRepresentativeUuid: formData.representanteLegalId || undefined,
+      legalRepresentativeIdentification: representanteSeleccionado?.identification || undefined,
       email: formData.correo.trim(),
       mobilePhone: formData.telefono.trim(),
       address: formData.direccion.trim(),
@@ -125,9 +135,9 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
       const clienteCreado = await ClienteService.crearJuridico(request);
       navigate('cliente-ficha', clienteCreado.customerUuid);
     } catch (err: any) {
-      setErrorGeneral(
-        err?.statusText || err?.message || 'No se pudo crear el cliente jurídico. Verifique los datos e intente de nuevo.'
-      );
+      const parsed = parseApiError(err, 'No se pudo crear el cliente jurídico. Verifique los datos e intente de nuevo.');
+      setErrorGeneral(parsed.message + (parsed.correlationId ? ` Referencia: ${parsed.correlationId}` : ''));
+      if (Object.keys(parsed.fieldErrors).length) setErrores((current) => ({ ...current, ...parsed.fieldErrors }));
     } finally {
       setGuardando(false);
     }
@@ -277,7 +287,7 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
                     setFormData({ ...formData, razonSocial: e.target.value });
                     setErrores((prev) => ({ ...prev, razonSocial: '' }));
                   }}
-                  placeholder="Empresa XYZ S.A."
+                  placeholder="Ej. Importadora Sierra Azul S.A."
                   className={`mt-2 ${errores.razonSocial ? 'border-red-400' : ''}`}
                 />
               </>
@@ -289,6 +299,7 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
                   <Label>Correo Corporativo *</Label>
                   <Input
                     type="email"
+                    placeholder="empresa@dominio.com"
                     value={formData.correo}
                     onChange={(e) => {
                       setFormData({ ...formData, correo: e.target.value });
@@ -302,6 +313,7 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
                 <>
                   <Label>Teléfono *</Label>
                   <Input
+                    placeholder="Ej. 022345678 o 0987654321"
                     value={formData.telefono}
                     onChange={(e) => {
                       setFormData({ ...formData, telefono: e.target.value });
@@ -317,6 +329,7 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
               <>
                 <Label>Dirección *</Label>
                 <Input
+                  placeholder="Calle principal, secundaria, ciudad"
                   value={formData.direccion}
                   onChange={(e) => {
                     setFormData({ ...formData, direccion: e.target.value });
@@ -328,22 +341,24 @@ export default function ClienteJuridicoForm({ navigate }: ClienteJuridicoFormPro
             )}
 
             <div>
-              <Label>Segmento</Label>
+              <Label>Segmento comercial *</Label>
               <select
                 value={formData.segmento}
                 onChange={(e) => setFormData({ ...formData, segmento: e.target.value })}
                 className="w-full mt-2 px-3 py-2 border rounded-lg"
+                disabled={cargandoSubtipos}
               >
-                <option value="PYME">PYME</option>
-                <option value="CORPORATIVO">Corporativo</option>
-                <option value="GOBIERNO">Gobierno</option>
+                <option value="">{cargandoSubtipos ? 'Cargando segmentos...' : 'Seleccione un segmento'}</option>
+                {subtipos.map((subtipo) => <option key={subtipo.code} value={subtipo.code}>{subtipo.name}</option>)}
               </select>
+              {formData.segmento && <p className="text-xs text-slate-500 mt-1">{subtipos.find(s=>s.code===formData.segmento)?.description || 'Clasificación comercial utilizada para políticas, productos y límites definidos por el banco.'}</p>}{!cargandoSubtipos && subtipos.length === 0 && <p className="text-xs text-amber-700 mt-1">No existen segmentos jurídicos activos en el catálogo.</p>}
+              {errores.segmento && <p className="text-xs text-red-600 mt-1">{errores.segmento}</p>}
             </div>
 
             <div className="flex gap-4 mt-6">
               <button
                 type="button"
-                onClick={() => navigate('clientes')}
+                onClick={() => navigate('clientes-juridicos')}
                 disabled={guardando}
                 className="px-6 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 disabled:opacity-50"
               >

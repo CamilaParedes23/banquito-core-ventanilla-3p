@@ -1,7 +1,7 @@
 export { AuthService } from './authService';
 export { ClienteService } from './clienteService';
 export { CuentaService } from './cuentaService';
-export { TransaccionService, generarUuidTransaccion, generarIdempotencyKey } from './transaccionService';
+export { TransaccionService, generarUuidTransaccion } from './transaccionService';
 export { CatalogoService } from './catalogoService';
 export { SucursalService } from './sucursalService';
 export { UsuarioCoreService } from './usuarioCoreService';

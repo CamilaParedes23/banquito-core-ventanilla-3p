@@ -45,11 +45,11 @@ export interface MovimientoCuentaResponse {
 }
 
 export const TransaccionService = {
-  depositar: (data: DepositoRequest) =>
-    post<MovimientoCuentaResponse>('/teller/deposits', data),
+  depositar: (data: DepositoRequest, idempotencyKey?: string) =>
+    post<MovimientoCuentaResponse>('/teller/deposits', data, idempotencyKey ? { idempotencyKey } : undefined),
 
-  retirar: (data: RetiroRequest) =>
-    post<MovimientoCuentaResponse>('/teller/withdrawals', data),
+  retirar: (data: RetiroRequest, idempotencyKey?: string) =>
+    post<MovimientoCuentaResponse>('/teller/withdrawals', data, idempotencyKey ? { idempotencyKey } : undefined),
 
   transferirP2P: (data: TransferenciaP2PRequest) =>
     post<MovimientoCuentaResponse[]>('/accounts/transfers/p2p', data),
@@ -60,8 +60,6 @@ export const TransaccionService = {
   reversarTransaccion: (transactionUuid: string) =>
     post<MovimientoCuentaResponse>(`/accounts/transactions/${transactionUuid}/reverse`, {}),
 
-  consultarPorUuid: (uuid: string) =>
-    get<MovimientoCuentaResponse[]>(`/transactions/${uuid}`),
 };
 
 export function generarUuidTransaccion(): string {

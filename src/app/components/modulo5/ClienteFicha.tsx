@@ -1,579 +1,134 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Building2, CreditCard, Landmark, Mail, MapPin, Phone, ShieldCheck, UserRound } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { ArrowLeft } from 'lucide-react';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
+import { CatalogoService } from '../../services/catalogoService';
 import type { ClienteDetalleResponse } from '../../services/clienteService';
 import type { CuentaResponse } from '../../services/cuentaService';
-import type { ClienteRequest } from '../../services/clienteService';
+import { formatCurrency, humanizeCode, maskAccount, statusClass, statusLabel } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 
-interface ClienteFichaProps {
-  navigate: (screen: string, id?: string) => void;
-  clienteId: string | null;
-}
+interface ClienteFichaProps { navigate: (screen: string, id?: string) => void; clienteId: string | null; }
 
 export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps) {
   const { hasRole } = useAuth();
+  const puedeEditar = hasRole(['SUPERVISOR_AGENCIA', 'ADMIN_CORE']);
   const [cliente, setCliente] = useState<ClienteDetalleResponse | null>(null);
   const [cuentas, setCuentas] = useState<CuentaResponse[]>([]);
+  const [relaciones, setRelaciones] = useState<any[]>([]);
+  const [subtipos, setSubtipos] = useState<Record<string,string>>({});
+  const [cuentaTipos, setCuentaTipos] = useState<Record<string,string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showConfirmStateChange, setShowConfirmStateChange] = useState(false);
-  const [nuevoEstadoSeleccionado, setNuevoEstadoSeleccionado] = useState('');
-  const [showInfoDialog, setShowInfoDialog] = useState(false);
-  const [infoMessage, setInfoMessage] = useState('');
-  const [infoTitle, setInfoTitle] = useState('');
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editFormData, setEditFormData] = useState({
-    names: '',
-    lastNames: '',
-    businessName: '',
-    birthDate: '',
-    email: '',
-    mobilePhone: '',
-    address: '',
-  });
-  const [editSubmitting, setEditSubmitting] = useState(false);
-  const [editErrores, setEditErrores] = useState<Record<string, string>>({});
-  const [busquedaCuenta, setBusquedaCuenta] = useState('');
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<'STATUS' | 'MASS' | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ email:'', mobilePhone:'', address:'', names:'', lastNames:'', businessName:'', tradeName:'', economicActivity:'' });
 
-  useEffect(() => {
+  const cargar = async () => {
     if (!clienteId) return;
-
-    setLoading(true);
-    setError(null);
-
-    Promise.all([
-      ClienteService.obtenerPorUuid(clienteId),
-      CuentaService.listarPorCliente(clienteId),
-    ])
-      .then(([clienteData, cuentasData]) => {
-        setCliente(clienteData);
-        setCuentas(cuentasData);
-      })
-      .catch(err => setError(err.message || 'Error al cargar datos del cliente'))
-      .finally(() => setLoading(false));
-  }, [clienteId]);
-
-  const handleCambiarEstadoClick = () => {
-    if (!cliente) return;
-    const opciones = ['ACTIVE', 'INACTIVE', 'SUSPENDED'];
-    const siguiente = opciones.find(e => e !== cliente.status) || 'INACTIVE';
-    setNuevoEstadoSeleccionado(siguiente);
-    setShowConfirmStateChange(true);
-  };
-
-  const confirmarCambioEstado = async () => {
-    if (!cliente || !nuevoEstadoSeleccionado) return;
-    setShowConfirmStateChange(false);
+    setLoading(true); setError(null);
     try {
-      const response = await ClienteService.cambiarEstado(cliente.customerUuid, nuevoEstadoSeleccionado);
-      setCliente({ ...cliente, status: response.status || nuevoEstadoSeleccionado });
-      setInfoTitle('Éxito');
-      setInfoMessage(`Estado actualizado a ${nuevoEstadoSeleccionado}`);
-      setShowInfoDialog(true);
-    } catch (err: any) {
-      setInfoTitle('Error');
-      setInfoMessage(err.message || 'Error al cambiar el estado en el servidor');
-      setShowInfoDialog(true);
-    }
+      const detail = await ClienteService.obtenerPorUuid(clienteId);
+      const [accounts, relationships, customerSubtypes, accountSubtypes] = await Promise.all([
+        CuentaService.listarPorCliente(clienteId),
+        ClienteService.listarRelaciones(clienteId).catch(()=>[]),
+        ClienteService.listarSubtipos(detail.customerType).catch(()=>[]),
+        CatalogoService.obtenerSubtiposCuenta().catch(()=>[]),
+      ]);
+      setCliente(detail); setCuentas(accounts || []); setRelaciones(relationships || []);
+      setSubtipos(Object.fromEntries(customerSubtypes.map(s=>[s.code||s.subtypeCode||'',s.name||s.description||humanizeCode(s.code||s.subtypeCode||'')])));
+      setCuentaTipos(Object.fromEntries(accountSubtypes.map(s=>[s.code,s.name||s.description||humanizeCode(s.code)])));
+    } catch (err:any) { setError(err?.message || 'No fue posible cargar la ficha del cliente.'); }
+    finally { setLoading(false); }
   };
+  useEffect(()=>{ cargar(); },[clienteId]);
 
-  const handleEditarDatos = () => {
+  const totalDisponible = useMemo(()=>cuentas.reduce((sum,c)=>sum+Number(c.availableBalance||0),0),[cuentas]);
+  const abrirEdicion = () => {
     if (!cliente) return;
-    setEditFormData({
-      nombres: cliente.nombres || '',
-      apellidos: cliente.apellidos || '',
-      razonSocial: cliente.razonSocial || '',
-      fechaNacimiento: cliente.fechaNacimiento || '',
-      email: cliente.email,
-      telefonoMovil: cliente.telefonoMovil,
-      direccion: cliente.direccion || '',
+    setForm({
+      email: cliente.email||'', mobilePhone: cliente.mobilePhone||'', address: cliente.address||'',
+      names: cliente.naturalPerson?.names||'', lastNames: cliente.naturalPerson?.lastNames||'',
+      businessName: cliente.legalPerson?.businessName||'', tradeName: cliente.legalPerson?.tradeName||'', economicActivity: cliente.legalPerson?.economicActivity||'',
     });
-    setEditErrores({});
-    setShowEditModal(true);
+    setEditOpen(true); setMensaje(null);
   };
-
-  const handleGuardarEdicion = async () => {
+  const guardar = async () => {
     if (!cliente) return;
-
-    const nuevosErrores: Record<string, string> = {};
-    if (!editFormData.email.trim()) nuevosErrores.email = 'El correo es obligatorio.';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editFormData.email.trim())) nuevosErrores.email = 'Ingrese un correo válido.';
-    if (!editFormData.telefonoMovil.trim()) nuevosErrores.telefonoMovil = 'El teléfono es obligatorio.';
-    if (!editFormData.direccion.trim()) nuevosErrores.direccion = 'La dirección es obligatoria.';
-    if (cliente.tipoCliente === 'NATURAL') {
-      if (!editFormData.nombres.trim()) nuevosErrores.nombres = 'Los nombres son obligatorios.';
-      if (!editFormData.apellidos.trim()) nuevosErrores.apellidos = 'Los apellidos son obligatorios.';
-    }
-    if (cliente.tipoCliente === 'JURIDICO') {
-      if (!editFormData.razonSocial.trim()) nuevosErrores.razonSocial = 'La razón social es obligatoria.';
-    }
-
-    if (Object.keys(nuevosErrores).length > 0) {
-      setEditErrores(nuevosErrores);
-      return;
-    }
-
-    setEditSubmitting(true);
+    if (!form.email.trim() || !form.mobilePhone.trim() || !form.address.trim()) { setError('Correo, teléfono y dirección son obligatorios.'); return; }
+    setSaving(true); setError(null);
     try {
-      const clienteCompleto = await ClienteService.obtenerPorId(cliente.id);
-
-      const updateData: any = {
-        subtipoClienteId: clienteCompleto.subtipoClienteId,
-        tipoCliente: clienteCompleto.tipoCliente,
-        tipoIdentificacion: clienteCompleto.tipoIdentificacion,
-        identificacion: clienteCompleto.identificacion,
-        email: editFormData.email.trim(),
-        telefonoMovil: editFormData.telefonoMovil.trim(),
-        direccion: editFormData.direccion.trim(),
-        latitud: clienteCompleto.latitud,
-        longitud: clienteCompleto.longitud,
-        activoPagosMasivos: clienteCompleto.activoPagosMasivos,
-      };
-
-      if (clienteCompleto.tipoCliente === 'NATURAL') {
-        updateData.nombres = editFormData.nombres.trim();
-        updateData.apellidos = editFormData.apellidos.trim();
-        updateData.fechaNacimiento = clienteCompleto.fechaNacimiento;
-      } else if (clienteCompleto.tipoCliente === 'JURIDICO') {
-        updateData.razonSocial = editFormData.razonSocial.trim();
-        updateData.fechaConstitucion = clienteCompleto.fechaConstitucion;
-        updateData.representanteLegalId = clienteCompleto.representanteLegalId ? Number(clienteCompleto.representanteLegalId) : null;
+      const payload:any = { email:form.email.trim(), mobilePhone:form.mobilePhone.trim(), address:form.address.trim() };
+      if (cliente.customerType==='NATURAL') Object.assign(payload,{ names:form.names.trim(), lastNames:form.lastNames.trim() });
+      else Object.assign(payload,{ businessName:form.businessName.trim(), tradeName:form.tradeName.trim(), economicActivity:form.economicActivity.trim() });
+      const updated = await ClienteService.actualizar(cliente.customerUuid,payload);
+      setCliente(updated); setEditOpen(false); setMensaje('Datos del cliente actualizados correctamente.');
+    } catch(err:any){ setError(err?.message||'No fue posible actualizar el cliente.'); }
+    finally{setSaving(false);}
+  };
+  const ejecutarAccionConfirmada = async () => {
+    if (!cliente || !confirmAction) return;
+    setSaving(true); setError(null);
+    try {
+      if (confirmAction === 'STATUS') {
+        const status = cliente.status==='ACTIVE' || cliente.status==='ACTIVO' ? 'INACTIVE' : 'ACTIVE';
+        const updated = await ClienteService.cambiarEstado(cliente.customerUuid,status);
+        setCliente(updated); setMensaje(`Cliente ${statusLabel(status).toLowerCase()}.`);
+      } else {
+        const enabled = !Boolean(cliente.massPaymentsEnabled);
+        const updated = await ClienteService.cambiarPagosMasivos(cliente.customerUuid,enabled);
+        setCliente(updated); setMensaje(`Pagos masivos ${enabled?'habilitados':'deshabilitados'}.`);
       }
-
-      const actualizado = await ClienteService.actualizar(cliente.id, updateData);
-      setCliente(actualizado);
-      setShowEditModal(false);
-      setInfoTitle('Éxito');
-      setInfoMessage('Datos del cliente actualizados correctamente.');
-      setShowInfoDialog(true);
-    } catch (err: any) {
-      setInfoTitle('Error');
-      setInfoMessage(err.message || 'Error al actualizar los datos del cliente.');
-      setShowInfoDialog(true);
-    } finally {
-      setEditSubmitting(false);
-    }
+      setConfirmAction(null);
+    } catch(err:any){ setError(err?.message || 'No fue posible completar la acción.'); }
+    finally { setSaving(false); }
   };
 
-  if (loading) {
-    return (
-      <div className="p-8 bg-[#F5F7FA] min-h-full flex items-center justify-center">
-        <p className="text-gray-500">Cargando datos del cliente...</p>
-      </div>
-    );
-  }
+  if (loading) return <div className="p-8 min-h-full bg-[#F5F7FA] flex items-center justify-center text-gray-500">Cargando ficha del cliente...</div>;
+  if (error && !cliente) return <div className="p-8 min-h-full bg-[#F5F7FA]"><div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-800">{error}</div><button onClick={()=>navigate('clientes-busqueda')} className="mt-4 px-4 py-2 bg-[#062A66] text-white rounded-lg">Volver</button></div>;
+  if (!cliente) return null;
+  const natural=cliente.customerType==='NATURAL';
 
-  if (error || !cliente) {
-    return (
-      <div className="p-8 bg-[#F5F7FA] min-h-full">
-        <div className="p-4 bg-red-50 border border-red-300 rounded-lg text-red-800">
-          ⚠️ {error || 'Cliente no encontrado'}
-        </div>
-        <button
-          onClick={() => navigate('clientes')}
-          className="mt-4 px-4 py-2 bg-[#0D1B4B] text-white rounded-lg"
-        >
-          Volver a Clientes
-        </button>
-      </div>
-    );
-  }
+  return <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full">
+    <button onClick={()=>navigate('clientes-busqueda')} className="flex gap-2 items-center text-[#062A66] font-semibold mb-5"><ArrowLeft className="w-4 h-4"/>Volver a búsqueda</button>
+    <div className="flex flex-wrap justify-between gap-4 mb-7"><div><p className="text-sm uppercase tracking-wider text-[#D4A62A] font-bold">Ficha integral del cliente</p><h1 className="text-3xl font-bold text-[#041E4D] mt-1">{getNombreCompleto(cliente)}</h1><p className="text-gray-600 mt-1">{humanizeCode(cliente.identificationType)} · {cliente.identification}</p></div><div className="flex flex-wrap gap-2 items-start"><Badge className={statusClass(cliente.status)}>{statusLabel(cliente.status)}</Badge><Badge variant="outline">{natural?'Persona natural':'Empresa'}</Badge><Badge variant="outline">{subtipos[cliente.subtypeCode]||humanizeCode(cliente.subtypeCode)}</Badge></div></div>
+    {error&&<div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-800">{error}</div>}
+    {mensaje&&<div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-800">{mensaje}</div>}
 
-  return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <button
-          onClick={() => navigate('clientes-busqueda')}
-          className="flex items-center gap-2 text-[#0D1B4B] hover:text-[#1a2d6b] mb-4 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-          <span className="font-medium">Volver</span>
-        </button>
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Ficha de Cliente</h1>
-        <p className="text-gray-600">Información detallada del cliente</p>
-      </div>
-
-      <Card className="mb-6">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-2xl text-[#0D1B4B]">{getNombreCompleto(cliente)}</CardTitle>
-              <p className="text-gray-600 mt-1">
-                {cliente.identificationType}: {cliente.identification}
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <Badge variant="outline">{cliente.customerType}</Badge>
-              <Badge variant="outline">{cliente.identificationType}</Badge>
-              <Badge className={cliente.status === 'ACTIVE' ? 'bg-green-600' : 'bg-orange-600'}>
-                {cliente.status}
-              </Badge>
-            </div>
-          </div>
-        </CardHeader>
-      </Card>
-
-      <Tabs defaultValue="datos">
-        <TabsList className="mb-6">
-          <TabsTrigger value="datos">Datos Generales</TabsTrigger>
-          <TabsTrigger value="cuentas">Cuentas ({cuentas.length})</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="datos">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-[#0D1B4B]">Información del Cliente</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-6">
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Identificación</p>
-                  <p className="font-medium">{cliente.identification}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Tipo de Identificación</p>
-                  <p className="font-medium">{cliente.identificationType}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Correo Electrónico</p>
-                  <p className="font-medium">{cliente.email}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Teléfono Móvil</p>
-                  <p className="font-medium">{cliente.mobilePhone}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Dirección</p>
-                  <p className="font-medium">{cliente.address}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-1">Estado</p>
-                  <p className="font-medium">{cliente.status}</p>
-                </div>
-                {cliente.customerType === 'NATURAL' && cliente.naturalPerson && (
-                  <>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Nombres</p>
-                      <p className="font-medium">{cliente.naturalPerson.names}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Apellidos</p>
-                      <p className="font-medium">{cliente.naturalPerson.lastNames}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Fecha de Nacimiento</p>
-                      <p className="font-medium">{cliente.naturalPerson.birthDate}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Género</p>
-                      <p className="font-medium">{cliente.naturalPerson.gender}</p>
-                    </div>
-                  </>
-                )}
-                {cliente.customerType === 'JURIDICO' && cliente.legalPerson && (
-                  <>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Razón Social</p>
-                      <p className="font-medium">{cliente.legalPerson.businessName}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Nombre Comercial</p>
-                      <p className="font-medium">{cliente.legalPerson.tradeName}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Fecha de Constitución</p>
-                      <p className="font-medium">{cliente.legalPerson.incorporationDate}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-600 mb-1">Actividad Económica</p>
-                      <p className="font-medium">{cliente.legalPerson.economicActivity}</p>
-                    </div>
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="cuentas">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-[#0D1B4B]">Cuentas del Cliente</CardTitle>
-                <button
-                  onClick={() => navigate('cuenta-nueva', clienteId || undefined)}
-                  className="px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b]"
-                >
-                  Nueva Cuenta
-                </button>
-              </div>
-              <div className="mt-3">
-                <input
-                  type="text"
-                  value={busquedaCuenta}
-                  onChange={(e) => setBusquedaCuenta(e.target.value)}
-                  placeholder="Buscar por número de cuenta..."
-                  className="w-full sm:w-72 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
-                />
-              </div>
-            </CardHeader>
-            <CardContent>
-              {(() => {
-                const cuentasFiltradas = cuentas.filter(c =>
-                  busquedaCuenta.trim() === '' || c.accountNumber.includes(busquedaCuenta.trim())
-                );
-                return cuentasFiltradas.length === 0 ? (
-                  <p className="text-gray-500 py-4">
-                    {cuentas.length === 0 ? 'Este cliente no tiene cuentas registradas' : 'No se encontraron cuentas con ese número'}
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead>
-                        <tr className="border-b">
-                          <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Número</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Estado</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Saldo Contable</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Saldo Disponible</th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Acciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {cuentasFiltradas.map((cuenta) => (
-                          <tr key={cuenta.accountNumber} className="border-b hover:bg-gray-50">
-                            <td className="py-3 px-4 text-sm font-medium">{cuenta.accountNumber}</td>
-                            <td className="py-3 px-4 text-sm">
-                              <Badge className={cuenta.status === 'ACTIVA' ? 'bg-green-600' : 'bg-orange-600'}>
-                                {cuenta.status}
-                              </Badge>
-                            </td>
-                            <td className="py-3 px-4 text-sm font-medium">
-                              ${Number(cuenta.accountingBalance).toFixed(2)}
-                            </td>
-                            <td className="py-3 px-4 text-sm font-medium">
-                              ${Number(cuenta.availableBalance).toFixed(2)}
-                            </td>
-                            <td className="py-3 px-4 text-sm">
-                              <button
-                                onClick={() => navigate('cuenta-ficha', cuenta.accountNumber)}
-                                className="text-[#0D1B4B] hover:underline"
-                              >
-                                Ver detalle
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              })()}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Diálogo de Cambiar Estado */}
-      <Dialog open={showConfirmStateChange} onOpenChange={setShowConfirmStateChange}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-[#0D1B4B]">Cambiar Estado del Cliente</DialogTitle>
-            <DialogDescription>
-              Estado actual: <strong>{cliente?.estado}</strong>. Selecciona el nuevo estado:
-            </DialogDescription>
-          </DialogHeader>
-          <div className="py-2">
-            <select
-              value={nuevoEstadoSeleccionado}
-              onChange={(e) => setNuevoEstadoSeleccionado(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
-            >
-              {['ACTIVO', 'INACTIVO', 'SUSPENDIDO']
-                .filter(e => e !== cliente?.estado)
-                .map(e => (
-                  <option key={e} value={e}>{e}</option>
-                ))
-              }
-            </select>
-          </div>
-          <DialogFooter className="mt-2">
-            <button
-              onClick={() => setShowConfirmStateChange(false)}
-              className="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={confirmarCambioEstado}
-              className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors"
-            >
-              Confirmar Cambio
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Diálogo de Edición de Datos */}
-      <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-[#0D1B4B]">Editar Datos del Cliente</DialogTitle>
-            <DialogDescription>
-              Modifique los campos necesarios. La identificación no se puede cambiar.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Identificación (No editable)</Label>
-                <Input
-                  value={cliente?.identificacion || ''}
-                  disabled
-                  className="mt-2 bg-gray-100"
-                />
-              </div>
-              <div>
-                <Label>Tipo de Cliente</Label>
-                <Input
-                  value={cliente?.tipoCliente || ''}
-                  disabled
-                  className="mt-2 bg-gray-100"
-                />
-              </div>
-            </div>
-
-            {cliente?.tipoCliente === 'NATURAL' && (
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Nombres *</Label>
-                  <Input
-                    value={editFormData.nombres}
-                    onChange={(e) => {
-                      setEditFormData({ ...editFormData, nombres: e.target.value });
-                      setEditErrores((prev) => ({ ...prev, nombres: '' }));
-                    }}
-                    className={`mt-2 ${editErrores.nombres ? 'border-red-400' : ''}`}
-                  />
-                  {editErrores.nombres && <p className="text-xs text-red-600 mt-1">{editErrores.nombres}</p>}
-                </div>
-                <div>
-                  <Label>Apellidos *</Label>
-                  <Input
-                    value={editFormData.apellidos}
-                    onChange={(e) => {
-                      setEditFormData({ ...editFormData, apellidos: e.target.value });
-                      setEditErrores((prev) => ({ ...prev, apellidos: '' }));
-                    }}
-                    className={`mt-2 ${editErrores.apellidos ? 'border-red-400' : ''}`}
-                  />
-                  {editErrores.apellidos && <p className="text-xs text-red-600 mt-1">{editErrores.apellidos}</p>}
-                </div>
-              </div>
-            )}
-
-            {cliente?.tipoCliente === 'JURIDICO' && (
-              <div>
-                <Label>Razón Social *</Label>
-                <Input
-                  value={editFormData.razonSocial}
-                  onChange={(e) => {
-                    setEditFormData({ ...editFormData, razonSocial: e.target.value });
-                    setEditErrores((prev) => ({ ...prev, razonSocial: '' }));
-                  }}
-                  className={`mt-2 ${editErrores.razonSocial ? 'border-red-400' : ''}`}
-                />
-                {editErrores.razonSocial && <p className="text-xs text-red-600 mt-1">{editErrores.razonSocial}</p>}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Correo Electrónico *</Label>
-                <Input
-                  type="email"
-                  value={editFormData.email}
-                  onChange={(e) => {
-                    setEditFormData({ ...editFormData, email: e.target.value });
-                    setEditErrores((prev) => ({ ...prev, email: '' }));
-                  }}
-                  className={`mt-2 ${editErrores.email ? 'border-red-400' : ''}`}
-                />
-                {editErrores.email && <p className="text-xs text-red-600 mt-1">{editErrores.email}</p>}
-              </div>
-              <div>
-                <Label>Teléfono Móvil *</Label>
-                <Input
-                  value={editFormData.telefonoMovil}
-                  onChange={(e) => {
-                    setEditFormData({ ...editFormData, telefonoMovil: e.target.value });
-                    setEditErrores((prev) => ({ ...prev, telefonoMovil: '' }));
-                  }}
-                  className={`mt-2 ${editErrores.telefonoMovil ? 'border-red-400' : ''}`}
-                />
-                {editErrores.telefonoMovil && <p className="text-xs text-red-600 mt-1">{editErrores.telefonoMovil}</p>}
-              </div>
-            </div>
-            <div>
-              <Label>Dirección *</Label>
-              <Input
-                value={editFormData.direccion}
-                onChange={(e) => {
-                  setEditFormData({ ...editFormData, direccion: e.target.value });
-                  setEditErrores((prev) => ({ ...prev, direccion: '' }));
-                }}
-                className={`mt-2 ${editErrores.direccion ? 'border-red-400' : ''}`}
-              />
-              {editErrores.direccion && <p className="text-xs text-red-600 mt-1">{editErrores.direccion}</p>}
-            </div>
-          </div>
-          <DialogFooter className="mt-4">
-            <button
-              onClick={() => setShowEditModal(false)}
-              disabled={editSubmitting}
-              className="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition-colors disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={handleGuardarEdicion}
-              disabled={editSubmitting}
-              className="px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] transition-colors disabled:opacity-50"
-            >
-              {editSubmitting ? 'Guardando...' : 'Guardar Cambios'}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Diálogo de Información (Éxito o Alerta) */}
-      <Dialog open={showInfoDialog} onOpenChange={setShowInfoDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className={infoTitle === 'Error' ? 'text-red-600' : 'text-[#0D1B4B]'}>
-              {infoTitle}
-            </DialogTitle>
-            <DialogDescription>
-              {infoMessage}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-4">
-            <button
-              onClick={() => setShowInfoDialog(false)}
-              className="px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] transition-colors"
-            >
-              Cerrar
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+    <div className="grid lg:grid-cols-4 gap-4 mb-6">
+      <Metric icon={CreditCard} label="Cuentas" value={String(cuentas.length)}/>
+      <Metric icon={Landmark} label="Saldo disponible total" value={formatCurrency(totalDisponible)}/>
+      <Metric icon={ShieldCheck} label="Pagos masivos" value={cliente.massPaymentsEnabled?'Habilitados':'No habilitados'}/>
+      <Metric icon={natural?UserRound:Building2} label="Tipo de cliente" value={natural?'Persona natural':'Persona jurídica'}/>
     </div>
-  );
+
+    <div className="grid xl:grid-cols-[1fr_1.4fr] gap-6">
+      <div className="space-y-6">
+        <Card><CardHeader><CardTitle className="text-[#062A66]">Información general</CardTitle></CardHeader><CardContent className="space-y-4">
+          <Info icon={Mail} label="Correo" value={cliente.email}/><Info icon={Phone} label="Teléfono" value={cliente.mobilePhone}/><Info icon={MapPin} label="Dirección" value={cliente.address}/>
+          {natural?<><Info label="Nombres" value={cliente.naturalPerson?.names}/><Info label="Apellidos" value={cliente.naturalPerson?.lastNames}/><Info label="Fecha de nacimiento" value={cliente.naturalPerson?.birthDate}/><Info label="Nacionalidad" value={cliente.naturalPerson?.nationality}/></>:<><Info label="Razón social" value={cliente.legalPerson?.businessName}/><Info label="Nombre comercial" value={cliente.legalPerson?.tradeName}/><Info label="Actividad económica" value={cliente.legalPerson?.economicActivity}/><Info label="Fecha de constitución" value={cliente.legalPerson?.incorporationDate}/></>}
+          {puedeEditar&&<div className="pt-3 flex flex-wrap gap-2"><button onClick={abrirEdicion} className="px-4 py-2 rounded-lg bg-[#062A66] text-white font-semibold">Editar datos</button><button onClick={()=>setConfirmAction('STATUS')} className="px-4 py-2 rounded-lg border border-slate-300 font-semibold">Cambiar estado</button>{!natural&&<button onClick={()=>setConfirmAction('MASS')} className="px-4 py-2 rounded-lg border border-[#D4A62A] text-[#7A5B00] font-semibold">{cliente.massPaymentsEnabled?'Deshabilitar':'Habilitar'} pagos masivos</button>}</div>}
+        </CardContent></Card>
+        {!natural&&<Card><CardHeader><CardTitle className="text-[#062A66]">Relaciones empresariales</CardTitle></CardHeader><CardContent>{relaciones.length?<div className="space-y-3">{relaciones.map((r,i)=><div key={r.relationshipUuid||i} className="p-3 rounded-lg border bg-slate-50"><p className="font-semibold">{r.relatedCustomerName||r.displayName||'Cliente relacionado'}</p><p className="text-sm text-gray-600">{humanizeCode(r.relationshipType||r.type||'RELACION')}</p></div>)}</div>:<p className="text-gray-500">No existen relaciones registradas o el endpoint aún no devuelve detalle.</p>}</CardContent></Card>}
+      </div>
+      <Card><CardHeader><div className="flex flex-wrap justify-between gap-3"><div><CardTitle className="text-[#062A66]">Productos y cuentas</CardTitle><p className="text-sm text-gray-500 mt-1">Información financiera proveniente del Core.</p></div>{puedeEditar&&<button onClick={()=>navigate('cuenta-nueva',cliente.customerUuid)} className="px-4 py-2 bg-[#D4A62A] text-[#041E4D] rounded-lg font-bold">Abrir cuenta</button>}</div></CardHeader><CardContent>
+        {cuentas.length===0?<div className="py-12 text-center text-gray-500">El cliente no tiene cuentas registradas.</div>:<div className="space-y-3">{cuentas.map(c=><button key={c.accountUuid} onClick={()=>navigate('cuenta-ficha',c.accountNumber)} className="w-full text-left p-4 rounded-xl border hover:border-[#062A66] hover:bg-blue-50/40 transition"><div className="flex flex-wrap justify-between gap-3"><div><p className="font-bold text-[#041E4D]">{c.operationalAlias||cuentaTipos[c.subtypeCode]||'Cuenta bancaria'}</p><p className="text-sm text-gray-600 mt-1">{cuentaTipos[c.subtypeCode]||humanizeCode(c.accountPurpose)||'Producto de depósito'} · {maskAccount(c.accountNumber)}</p><div className="flex flex-wrap gap-2 mt-2">{c.favoritePaymentAccount&&<Badge variant="outline">Favorita</Badge>}{c.massPaymentMainAccount&&<Badge variant="outline">Matriz de pagos</Badge>}<Badge className={statusClass(c.status)}>{statusLabel(c.status)}</Badge></div></div><div className="text-right"><p className="text-xs text-gray-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(c.availableBalance)}</p><p className="text-xs text-gray-500 mt-1">Retenido: {formatCurrency(c.withheldAmount)}</p></div></div></button>)}</div>}
+      </CardContent></Card>
+    </div>
+
+    <Dialog open={Boolean(confirmAction)} onOpenChange={(open)=>!open&&setConfirmAction(null)}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>{confirmAction==='STATUS'?'Confirmar cambio de estado':'Confirmar servicio de pagos masivos'}</DialogTitle><DialogDescription>{confirmAction==='STATUS'?`El cliente cambiará a ${statusLabel(cliente.status==='ACTIVE'||cliente.status==='ACTIVO'?'INACTIVE':'ACTIVE')}. El historial permanecerá disponible para auditoría.`:`Se ${cliente.massPaymentsEnabled?'deshabilitará':'habilitará'} el servicio de pagos masivos para esta empresa. Esta acción no modifica roles ni credenciales.`}</DialogDescription></DialogHeader><div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Revise el impacto antes de continuar. Los cambios administrativos quedan registrados por el Core.</div><div className="flex gap-3 justify-end"><button onClick={()=>setConfirmAction(null)} disabled={saving} className="px-5 py-2.5 border rounded-lg font-semibold">Cancelar</button><button onClick={ejecutarAccionConfirmada} disabled={saving} className="px-5 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{saving?'Procesando...':'Confirmar'}</button></div></DialogContent></Dialog>
+
+    <Dialog open={editOpen} onOpenChange={setEditOpen}><DialogContent><DialogHeader><DialogTitle>Editar datos del cliente</DialogTitle><DialogDescription>Los identificadores legales no se modifican desde esta pantalla.</DialogDescription></DialogHeader><div className="space-y-4 py-3">{natural?<div className="grid grid-cols-2 gap-3"><Field label="Nombres" value={form.names} onChange={v=>setForm({...form,names:v})}/><Field label="Apellidos" value={form.lastNames} onChange={v=>setForm({...form,lastNames:v})}/></div>:<><Field label="Razón social" value={form.businessName} onChange={v=>setForm({...form,businessName:v})}/><Field label="Nombre comercial" value={form.tradeName} onChange={v=>setForm({...form,tradeName:v})}/><Field label="Actividad económica" value={form.economicActivity} onChange={v=>setForm({...form,economicActivity:v})}/></>}<Field label="Correo" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Teléfono" value={form.mobilePhone} onChange={v=>setForm({...form,mobilePhone:v})}/><Field label="Dirección" value={form.address} onChange={v=>setForm({...form,address:v})}/></div><div className="flex gap-3"><button onClick={()=>setEditOpen(false)} className="flex-1 py-2 border rounded-lg">Cancelar</button><button onClick={guardar} disabled={saving} className="flex-1 py-2 bg-[#062A66] text-white rounded-lg disabled:opacity-50">{saving?'Guardando...':'Guardar cambios'}</button></div></DialogContent></Dialog>
+  </div>;
 }
+
+function Metric({icon:Icon,label,value}:{icon:any,label:string,value:string}){return <Card><CardContent className="p-5"><div className="flex gap-3 items-center"><div className="w-10 h-10 rounded-xl bg-blue-50 text-[#062A66] flex items-center justify-center"><Icon className="w-5 h-5"/></div><div><p className="text-xs uppercase tracking-wider text-gray-500">{label}</p><p className="font-bold text-[#041E4D] mt-1">{value}</p></div></div></CardContent></Card>}
+function Info({icon:Icon,label,value}:{icon?:any,label:string,value?:string}){return <div className="flex gap-3"><div className="w-6 text-[#062A66]">{Icon&&<Icon className="w-4 h-4 mt-1"/>}</div><div><p className="text-xs uppercase tracking-wide text-gray-500">{label}</p><p className="font-medium text-gray-900">{value||'No registrado'}</p></div></div>}
+function Field({label,value,onChange}:{label:string,value:string,onChange:(v:string)=>void}){return <div><Label>{label}</Label><Input className="mt-2" value={value} onChange={e=>onChange(e.target.value)}/></div>}

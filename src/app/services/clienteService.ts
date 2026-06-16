@@ -1,4 +1,5 @@
-import { get, post, put, patch } from './apiClient';
+import { get, post, patch } from './apiClient';
+
 export interface ClienteNaturalRequest {
   subtypeCode: string;
   identityUuid?: string;
@@ -28,6 +29,7 @@ export interface ClienteJuridicoRequest {
   economicActivity?: string;
   legalRepresentativeUuid?: string;
   legalRepresentativeIdentification?: string;
+  massPaymentsEnabled?: boolean;
 }
 
 export interface ClienteResponse {
@@ -38,6 +40,14 @@ export interface ClienteResponse {
   displayName: string;
   status: string;
   massPaymentsEnabled: boolean;
+}
+
+export interface ClienteListaResponse {
+  total: number;
+  page: number;
+  size: number;
+  totalPages: number;
+  customers: ClienteResponse[];
 }
 
 export interface ClienteDetalleResponse {
@@ -53,68 +63,46 @@ export interface ClienteDetalleResponse {
   status: string;
   massPaymentsEnabled: boolean;
   registrationDate: string;
-  naturalPerson?: {
-    names: string;
-    lastNames: string;
-    birthDate: string;
-    gender: string;
-    nationality: string;
-  };
-  legalPerson?: {
-    businessName: string;
-    tradeName: string;
-    incorporationDate: string;
-    economicActivity: string;
-    legalRepresentativeUuid: string;
-    legalRepresentativeIdentification: string;
-  };
+  naturalPerson?: { names: string; lastNames: string; birthDate: string; gender: string; nationality: string };
+  legalPerson?: { businessName: string; tradeName: string; incorporationDate: string; economicActivity: string; legalRepresentativeUuid: string; legalRepresentativeIdentification: string };
 }
 
-export interface ClienteEstadoRequest {
-  estado: string;
+export interface SubtipoClienteResponse {
+  id?: number;
+  code: string;
+  customerType: 'NATURAL' | 'JURIDICO';
+  name: string;
+  description?: string;
+  status?: string;
 }
-
-export type ClienteNatural = ClienteNaturalRequest;
-export type ClienteJuridico = ClienteJuridicoRequest;
 
 export function getNombreCompleto(cliente: ClienteResponse | ClienteDetalleResponse): string {
-  if ('displayName' in cliente) {
-    return cliente.displayName || '';
-  }
-  if ('naturalPerson' in cliente && cliente.naturalPerson) {
-    return `${cliente.naturalPerson.names || ''} ${cliente.naturalPerson.lastNames || ''}`.trim();
-  }
-  if ('legalPerson' in cliente && cliente.legalPerson) {
-    return cliente.legalPerson.businessName || '';
-  }
+  if ('displayName' in cliente) return cliente.displayName || '';
+  if (cliente.naturalPerson) return `${cliente.naturalPerson.names || ''} ${cliente.naturalPerson.lastNames || ''}`.trim();
+  if (cliente.legalPerson) return cliente.legalPerson.tradeName || cliente.legalPerson.businessName || '';
   return '';
 }
-export type ClienteUpdateData = Partial<ClienteNaturalRequest | ClienteJuridicoRequest>;
 
 export const ClienteService = {
-  listar: () =>
-    get<ClienteResponse[]>('/customers/all'),
+  listarPaginado: (params: { customerType?: 'NATURAL' | 'JURIDICO'; status?: string; search?: string; page?: number; size?: number } = {}) =>
+    get<ClienteListaResponse>('/customers', params),
 
-  obtenerPorUuid: (uuid: string) =>
-    get<ClienteDetalleResponse>(`/customers/${uuid}`),
+  listarNaturales: (activeOnly?: boolean) =>
+    get<ClienteResponse[]>('/customers/natural-persons', { activeOnly }),
 
-  obtenerPorIdentificacion: (identificacion: string) =>
-    get<ClienteResponse>(`/customers/by-identification/${identificacion}`),
+  listarJuridicos: (activeOnly?: boolean) =>
+    get<ClienteResponse[]>('/customers/legal-persons', { activeOnly }),
 
-  crearNatural: (data: ClienteNaturalRequest) =>
-    post<ClienteResponse>('/customers/natural-persons', data),
+  listar: () => get<ClienteResponse[]>('/customers/all'),
 
-  crearJuridico: (data: ClienteJuridicoRequest) =>
-    post<ClienteResponse>('/customers/legal-persons', data),
-
-  cambiarEstado: (uuid: string, estado: string) =>
-    patch<ClienteDetalleResponse>(`/customers/${uuid}/status`, { estado }),
-
-  actualizar: (uuid: string, data: Partial<ClienteNaturalRequest | ClienteJuridicoRequest>) =>
-    patch<ClienteDetalleResponse>(`/customers/${uuid}`, data),
-
-  validarEmpresaPagosMasivos: (ruc: string) =>
-    get<{ ruc: string; esValida: boolean; mensaje: string; motivo?: string }>(
-      `/customers/ruc/${ruc}/validate-mass-payments`
-    ),
+  obtenerPorUuid: (uuid: string) => get<ClienteDetalleResponse>(`/customers/${uuid}`),
+  obtenerPorIdentificacion: (identificacion: string) => get<ClienteResponse>(`/customers/by-identification/${encodeURIComponent(identificacion)}`),
+  crearNatural: (data: ClienteNaturalRequest) => post<ClienteDetalleResponse>('/customers/natural-persons', data),
+  crearJuridico: (data: ClienteJuridicoRequest) => post<ClienteDetalleResponse>('/customers/legal-persons', data),
+  cambiarEstado: (uuid: string, status: string) => patch<ClienteDetalleResponse>(`/customers/${uuid}/status`, { status }),
+  actualizar: (uuid: string, data: Partial<ClienteNaturalRequest | ClienteJuridicoRequest>) => patch<ClienteDetalleResponse>(`/customers/${uuid}`, data),
+  listarSubtipos: (customerType: 'NATURAL' | 'JURIDICO') => get<SubtipoClienteResponse[]>('/customers/subtypes', { customerType }),
+  listarRelaciones: (uuid: string, relationshipType?: string) => get<any[]>(`/customers/${uuid}/relationships`, { relationshipType }),
+  crearRelacion: (uuid: string, data: Record<string, unknown>) => post<any>(`/customers/${uuid}/relationships`, data),
+  cambiarPagosMasivos: (uuid: string, enabled: boolean) => patch<ClienteDetalleResponse>(`/customers/${uuid}/mass-payments-status`, { enabled }),
 };

@@ -1,210 +1,205 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '../ui/badge';
-import { ClienteService, getNombreCompleto } from '../../services/clienteService';
-import type { ClienteResponse } from '../../services/clienteService';
+import { ClienteService, ClienteDetalleResponse, ClienteResponse } from '../../services/clienteService';
+import { humanizeCode, statusClass, statusLabel } from '../../utils/formatters';
+import { Card, CardContent } from '../ui/card';
+import { Building2, Search, ShieldCheck, WalletCards } from 'lucide-react';
 
-interface ClienteJuridicoListaProps {
+interface Props {
   navigate: (screen: string, id?: string) => void;
 }
 
-const estadoColor: Record<string, string> = {
-  ACTIVO: 'bg-green-600',
-  INACTIVO: 'bg-orange-500',
-  SUSPENDIDO: 'bg-red-600',
-};
+const isActive = (status?: string) => ['ACTIVO', 'ACTIVE', 'ACTIVA'].includes(String(status || '').toUpperCase());
 
-const PAGE_SIZE_OPTIONS = [5, 10, 25, 50];
-
-export default function ClienteJuridicoLista({ navigate }: ClienteJuridicoListaProps) {
-  const [filters, setFilters] = useState({ estado: '', pagosMasivos: '', busqueda: '' });
-  const [clientes, setClientes] = useState<ClienteResponse[]>([]);
+export default function ClienteJuridicoLista({ navigate }: Props) {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [mass, setMass] = useState('');
+  const [rows, setRows] = useState<ClienteResponse[]>([]);
+  const [details, setDetails] = useState<Record<string, ClienteDetalleResponse>>({});
+  const [subtypeNames, setSubtypeNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState(10);
+  const [error, setError] = useState('');
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
 
   useEffect(() => {
-    ClienteService.listar()
-      .then(setClientes)
-      .catch(err => setError(err.message || 'Error al cargar clientes'))
-      .finally(() => setLoading(false));
+    ClienteService.listarSubtipos('JURIDICO')
+      .then((items) => {
+        const names: Record<string, string> = {};
+        items.forEach((item) => {
+          if (item.code) names[item.code] = item.name || item.description || humanizeCode(item.code);
+        });
+        setSubtypeNames(names);
+      })
+      .catch(() => setSubtypeNames({}));
   }, []);
 
-  useEffect(() => { setPagina(1); }, [filters, porPagina]);
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const response = await ClienteService.listarPaginado({
+          customerType: 'JURIDICO',
+          status: status || undefined,
+          search: search.trim() || undefined,
+          page,
+          size,
+        });
 
-  const clientesFiltrados = clientes.filter(c => {
-    if (c.customerType !== 'JURIDICO') return false;
-    if (filters.estado && c.status !== filters.estado) return false;
-    if (filters.pagosMasivos === 'SI' && !c.massPaymentsEnabled) return false;
-    if (filters.pagosMasivos === 'NO' && c.massPaymentsEnabled) return false;
-    if (filters.busqueda) {
-      const q = filters.busqueda.toLowerCase();
-      return c.identification.includes(q) || getNombreCompleto(c).toLowerCase().includes(q);
-    }
-    return true;
-  });
+        let data = response.customers || [];
+        if (mass === 'SI') data = data.filter((customer) => customer.massPaymentsEnabled);
+        if (mass === 'NO') data = data.filter((customer) => !customer.massPaymentsEnabled);
 
-  const totalPaginas = Math.max(1, Math.ceil(clientesFiltrados.length / porPagina));
-  const inicio = (pagina - 1) * porPagina;
-  const fin = Math.min(inicio + porPagina, clientesFiltrados.length);
-  const clientesPagina = clientesFiltrados.slice(inicio, fin);
+        setRows(data);
+        setTotal(response.total || 0);
+        setPages(Math.max(1, response.totalPages || 1));
+
+        const settled = await Promise.allSettled(data.map((customer) => ClienteService.obtenerPorUuid(customer.customerUuid)));
+        const mapped: Record<string, ClienteDetalleResponse> = {};
+        settled.forEach((result, index) => {
+          if (result.status === 'fulfilled') mapped[data[index].customerUuid] = result.value;
+        });
+        setDetails(mapped);
+      } catch (requestError: any) {
+        setError(requestError?.message || 'No fue posible cargar las empresas.');
+      } finally {
+        setLoading(false);
+      }
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [search, status, mass, page, size]);
+
+  useEffect(() => setPage(0), [search, status, mass, size]);
+
+  const active = useMemo(() => rows.filter((customer) => isActive(customer.status)).length, [rows]);
+  const massEnabled = rows.filter((customer) => customer.massPaymentsEnabled).length;
+
+  const subtypeLabel = (code?: string) => {
+    if (!code) return 'No disponible';
+    return subtypeNames[code] || humanizeCode(code.replace(/^JUR_/, ''));
+  };
 
   return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Clientes Jurídicos</h1>
-        <p className="text-gray-600">Gestión de empresas y corporativos del banco</p>
+    <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full">
+      <div className="flex flex-wrap justify-between gap-4 mb-6">
+        <div>
+          <p className="text-xs font-bold tracking-[0.18em] text-[#D4A62A] uppercase">Clientes y cuentas</p>
+          <h1 className="text-3xl font-bold text-[#062A66]">Empresas</h1>
+          <p className="text-slate-600 mt-1">Personas jurídicas, representantes y habilitación de pagos masivos.</p>
+        </div>
+        <button onClick={() => navigate('cliente-juridico-nuevo')} className="px-5 py-2.5 bg-[#D4A62A] text-[#041E4D] rounded-xl font-bold">
+          + Nueva empresa
+        </button>
       </div>
 
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
-          ⚠️ {error}
-        </div>
-      )}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
+        <Metric icon={Building2} label="Resultados" value={total} />
+        <Metric icon={ShieldCheck} label="Activas en esta página" value={active} />
+        <Metric icon={WalletCards} label="Pagos masivos habilitados" value={massEnabled} />
+      </div>
 
-      {/* Filtros */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 mb-5 shadow-sm">
-        <div className="flex flex-wrap gap-4 items-end">
-          <div className="flex-1 min-w-[200px]">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Búsqueda</label>
-            <input
-              type="text"
-              value={filters.busqueda}
-              onChange={(e) => setFilters({ ...filters, busqueda: e.target.value })}
-              placeholder="RUC o razón social..."
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
-            />
-          </div>
-          <div className="min-w-[130px]">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Estado</label>
-            <select
-              value={filters.estado}
-              onChange={(e) => setFilters({ ...filters, estado: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-            >
-              <option value="">Todos</option>
-              <option value="ACTIVO">ACTIVO</option>
-              <option value="INACTIVO">INACTIVO</option>
-              <option value="SUSPENDIDO">SUSPENDIDO</option>
+      {error && <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl text-red-800">{error}</div>}
+
+      <Card className="border-slate-200">
+        <CardContent className="p-0">
+          <div className="p-4 border-b flex flex-col lg:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Buscar por RUC, razón social o nombre comercial"
+                className="w-full pl-9 pr-3 py-2.5 border rounded-lg"
+              />
+            </div>
+            <select value={status} onChange={(event) => setStatus(event.target.value)} className="px-3 py-2.5 border rounded-lg">
+              <option value="">Todos los estados</option>
+              <option value="ACTIVO">Activos</option>
+              <option value="INACTIVO">Inactivos</option>
+            </select>
+            <select value={mass} onChange={(event) => setMass(event.target.value)} className="px-3 py-2.5 border rounded-lg">
+              <option value="">Pagos masivos: todos</option>
+              <option value="SI">Habilitados</option>
+              <option value="NO">No habilitados</option>
             </select>
           </div>
-          <div className="min-w-[140px]">
-            <label className="block text-sm font-medium text-gray-700 mb-1">Pagos Masivos</label>
-            <select
-              value={filters.pagosMasivos}
-              onChange={(e) => setFilters({ ...filters, pagosMasivos: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-            >
-              <option value="">Todos</option>
-              <option value="SI">Habilitado</option>
-              <option value="NO">Deshabilitado</option>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1200px]">
+              <thead>
+                <tr className="bg-slate-50 border-b">
+                  <th className="p-3 text-left">RUC</th>
+                  <th className="p-3 text-left">Razón social / comercial</th>
+                  <th className="p-3 text-left">Representante legal</th>
+                  <th className="p-3 text-left">Segmento</th>
+                  <th className="p-3 text-left">Pagos masivos</th>
+                  <th className="p-3 text-left">Estado</th>
+                  <th className="p-3 text-left">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={7} className="p-10 text-center text-slate-500">Cargando empresas...</td></tr>
+                ) : rows.length === 0 ? (
+                  <tr><td colSpan={7} className="p-10 text-center text-slate-500">No se encontraron empresas.</td></tr>
+                ) : rows.map((customer) => {
+                  const detail = details[customer.customerUuid];
+                  return (
+                    <tr key={customer.customerUuid} className="border-b hover:bg-blue-50/30">
+                      <td className="p-3 font-mono text-sm">{customer.identification}</td>
+                      <td className="p-3">
+                        <p className="font-semibold text-[#062A66]">{detail?.legalPerson?.businessName || customer.displayName}</p>
+                        <p className="text-xs text-slate-500">{detail?.legalPerson?.tradeName || 'Sin nombre comercial'}</p>
+                      </td>
+                      <td className="p-3 text-sm">
+                        <p>{detail?.legalPerson?.legalRepresentativeIdentification || 'No disponible'}</p>
+                        <p className="text-xs text-slate-500">Consulte la ficha para ver la relación</p>
+                      </td>
+                      <td className="p-3 text-sm font-medium text-slate-700">{subtypeLabel(detail?.subtypeCode)}</td>
+                      <td className="p-3">
+                        {customer.massPaymentsEnabled
+                          ? <Badge className="bg-blue-100 text-blue-800 border-blue-200">Habilitado</Badge>
+                          : <span className="text-slate-500">No habilitado</span>}
+                      </td>
+                      <td className="p-3"><Badge className={statusClass(customer.status)}>{statusLabel(customer.status)}</Badge></td>
+                      <td className="p-3">
+                        <button onClick={() => navigate('cliente-ficha', customer.customerUuid)} className="text-[#062A66] font-semibold hover:underline">Ver ficha</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="p-4 border-t bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+            <select value={size} onChange={(event) => setSize(Number(event.target.value))} className="border rounded px-2 py-1">
+              <option>10</option><option>20</option><option>50</option>
             </select>
-          </div>
-        </div>
-        <div className="flex gap-3 mt-4">
-          <button
-            onClick={() => navigate('cliente-juridico-nuevo')}
-            className="px-5 py-2 bg-[#C9A84C] text-[#0D1B4B] rounded-lg hover:bg-[#b89640] text-sm font-medium transition-colors"
-          >
-            + Nuevo Cliente Jurídico
-          </button>
-        </div>
-      </div>
-
-      {/* Tabla */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-gray-50 border-b border-gray-200">
-                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">RUC</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Razón Social</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Estado</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pagos Masivos</th>
-                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Acción</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="text-center py-10 text-gray-400 text-sm">Cargando clientes...</td>
-                </tr>
-              ) : clientesPagina.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="text-center py-10 text-gray-400 text-sm">No se encontraron clientes jurídicos</td>
-                </tr>
-              ) : (
-                clientesPagina.map((cliente) => (
-                  <tr
-                    key={cliente.customerUuid}
-                    onClick={() => navigate('cliente-ficha', cliente.customerUuid)}
-                    className="hover:bg-[#0D1B4B]/5 cursor-pointer transition-colors"
-                  >
-                    <td className="py-3 px-4 text-sm font-mono font-medium text-gray-800">
-                      {cliente.identification}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-gray-800">{getNombreCompleto(cliente)}</td>
-                    <td className="py-3 px-4 text-sm">
-                      <Badge className={estadoColor[cliente.status] || 'bg-gray-400'}>
-                        {cliente.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-sm text-center">
-                      {cliente.massPaymentsEnabled
-                        ? <span className="text-blue-600 font-medium">✓ Sí</span>
-                        : <span className="text-gray-400">—</span>
-                      }
-                    </td>
-                    <td className="py-3 px-4 text-sm">
-                      <span className="text-[#0D1B4B] hover:underline font-medium">Ver ficha</span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Paginación */}
-        {!loading && clientesFiltrados.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3 border-t border-gray-200 bg-gray-50">
-            <div className="flex items-center gap-3">
-              <span className="text-sm text-gray-600">Registros por página:</span>
-              <select
-                value={porPagina}
-                onChange={(e) => { setPorPagina(Number(e.target.value)); setPagina(1); }}
-                className="px-2 py-1 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#0D1B4B]/40"
-              >
-                {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-
-            <span className="text-sm text-gray-600">
-              {inicio + 1}–{fin} de {clientesFiltrados.length} registros
-            </span>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPagina(p => Math.max(1, p - 1))}
-                disabled={pagina === 1}
-                className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                ‹
-              </button>
-              <span className="text-sm text-gray-700 min-w-[90px] text-center">
-                Pág. {pagina} de {totalPaginas}
-              </span>
-              <button
-                onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
-                disabled={pagina === totalPaginas}
-                className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                ›
-              </button>
+            <span className="text-sm text-slate-600">Página {page + 1} de {pages}</span>
+            <div className="flex gap-2">
+              <button disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))} className="px-3 py-1.5 border rounded disabled:opacity-40">Anterior</button>
+              <button disabled={page + 1 >= pages} onClick={() => setPage((current) => current + 1)} className="px-3 py-1.5 border rounded disabled:opacity-40">Siguiente</button>
             </div>
           </div>
-        )}
-      </div>
+        </CardContent>
+      </Card>
     </div>
+  );
+}
+
+function Metric({ icon: Icon, label, value }: { icon: any; label: string; value: number }) {
+  return (
+    <Card className="border-slate-200">
+      <CardContent className="p-4 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-lg bg-blue-50 text-[#062A66] flex items-center justify-center"><Icon className="w-5 h-5" /></div>
+        <div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-bold text-[#062A66]">{value.toLocaleString('es-EC')}</p></div>
+      </CardContent>
+    </Card>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { config } from '../config/env';
 import {
@@ -31,6 +31,14 @@ import {
 export default function Login() {
   const { login } = useAuth();
   const [formData, setFormData] = useState({ usuario: '', password: '' });
+
+  useEffect(() => {
+    const remembered = localStorage.getItem('banquito_remembered_username');
+    if (remembered) {
+      setFormData((current) => ({ ...current, usuario: remembered }));
+      setRememberMe(true);
+    }
+  }, []);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
@@ -46,7 +54,9 @@ export default function Login() {
         throw new Error('Usuario y contraseña son requeridos');
       }
 
-      await login(formData.usuario, formData.password);
+      await login(formData.usuario.trim(), formData.password);
+      if (rememberMe) localStorage.setItem('banquito_remembered_username', formData.usuario.trim());
+      else localStorage.removeItem('banquito_remembered_username');
     } catch (err: any) {
       setError(err.message || 'Error al iniciar sesión');
     } finally {
@@ -191,7 +201,7 @@ export default function Login() {
               <TextField
                 fullWidth
                 value={formData.usuario}
-                onChange={(e) => setFormData({ ...formData, usuario: e.target.value.toUpperCase() })}
+                onChange={(e) => setFormData({ ...formData, usuario: e.target.value })}
                 placeholder="Usuario Operador"
                 disabled={loading}
                 InputProps={{
@@ -314,7 +324,9 @@ export default function Login() {
                 }
               />
               <Link
-                href="#"
+                component="button"
+                type="button"
+                onClick={() => setError('La recuperación de contraseña será habilitada cuando Identity publique los endpoints de cambio y recuperación segura.')}
                 sx={{
                   color: '#062A66',
                   fontSize: '0.85rem',

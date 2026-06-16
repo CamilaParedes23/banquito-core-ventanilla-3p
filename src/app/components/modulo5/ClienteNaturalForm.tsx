@@ -1,19 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ClienteService } from '../../services/clienteService';
 import type { ClienteNaturalRequest } from '../../services/clienteService';
+import { parseApiError } from '../../utils/apiErrors';
 
 interface ClienteNaturalFormProps {
   navigate: (screen: string, id?: string) => void;
 }
-
-const SUBTIPO_MAP: Record<string, string> = {
-  RETAIL: 'NAT_MASIVO',
-  PREFERENTE: 'NAT_ALTO_VALOR',
-  PREMIUM: 'NAT_ALTO_VALOR',
-};
 
 export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps) {
   const [formData, setFormData] = useState({
@@ -25,8 +20,22 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
     correo: '',
     telefono: '',
     direccion: '',
-    segmento: 'RETAIL',
+    segmento: '',
   });
+
+  const [subtipos, setSubtipos] = useState<Array<{ code: string; name: string; description?: string }>>([]);
+  const [cargandoSubtipos, setCargandoSubtipos] = useState(true);
+
+  useEffect(() => {
+    ClienteService.listarSubtipos('NATURAL')
+      .then((items) => {
+        const mapped = items.map((item) => ({ code: item.code || '', name: item.name || item.description || item.code || '', description: item.description })).filter((item) => item.code);
+        setSubtipos(mapped);
+        if (mapped.length) setFormData((current) => ({ ...current, segmento: current.segmento || mapped[0].code }));
+      })
+      .catch(() => setSubtipos([]))
+      .finally(() => setCargandoSubtipos(false));
+  }, []);
 
   const [guardando, setGuardando] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -66,6 +75,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
     if (!formData.direccion.trim()) {
       nuevosErrores.direccion = 'La dirección es obligatoria.';
     }
+    if (!formData.segmento) nuevosErrores.segmento = 'Seleccione un segmento configurado en el Core.';
 
     setErrores(nuevosErrores);
     return Object.keys(nuevosErrores).length === 0;
@@ -77,7 +87,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
     if (!validar()) return;
 
     const request: ClienteNaturalRequest = {
-      subtypeCode: SUBTIPO_MAP[formData.segmento] ?? 'RETAIL',
+      subtypeCode: formData.segmento,
       identificationType: formData.tipoId,
       identification: formData.numeroId.trim(),
       names: formData.nombres.trim(),
@@ -93,9 +103,9 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
       const clienteCreado = await ClienteService.crearNatural(request);
       navigate('cliente-ficha', clienteCreado.customerUuid);
     } catch (err: any) {
-      setErrorGeneral(
-        err?.statusText || err?.message || 'No se pudo crear el cliente. Verifique los datos e intente de nuevo.'
-      );
+      const parsed = parseApiError(err, 'No se pudo crear el cliente. Verifique los datos e intente de nuevo.');
+      setErrorGeneral(parsed.message + (parsed.correlationId ? ` Referencia: ${parsed.correlationId}` : ''));
+      if (Object.keys(parsed.fieldErrors).length) setErrores((current) => ({ ...current, ...parsed.fieldErrors }));
     } finally {
       setGuardando(false);
     }
@@ -181,6 +191,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
                 <>
                   <Label>Nombres *</Label>
                   <Input
+                    placeholder="Ej. María Fernanda"
                     value={formData.nombres}
                     onChange={(e) => {
                       setFormData({ ...formData, nombres: e.target.value });
@@ -194,6 +205,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
                 <>
                   <Label>Apellidos *</Label>
                   <Input
+                    placeholder="Ej. Paredes Andrade"
                     value={formData.apellidos}
                     onChange={(e) => {
                       setFormData({ ...formData, apellidos: e.target.value });
@@ -221,16 +233,18 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
                 </>
               )}
               <div>
-                <Label>Segmento</Label>
+                <Label>Segmento comercial *</Label>
                 <select
                   value={formData.segmento}
                   onChange={(e) => setFormData({ ...formData, segmento: e.target.value })}
                   className="w-full mt-2 px-3 py-2 border rounded-lg"
+                  disabled={cargandoSubtipos}
                 >
-                  <option value="RETAIL">Retail (Masivo)</option>
-                  <option value="PREFERENTE">Preferente (Alto Valor)</option>
-                  <option value="PREMIUM">Premium (Alto Valor)</option>
+                  <option value="">{cargandoSubtipos ? 'Cargando segmentos...' : 'Seleccione un segmento'}</option>
+                  {subtipos.map((subtipo) => <option key={subtipo.code} value={subtipo.code}>{subtipo.name}</option>)}
                 </select>
+                {formData.segmento && <p className="text-xs text-slate-500 mt-1">{subtipos.find(s=>s.code===formData.segmento)?.description || 'Clasificación comercial utilizada para políticas y productos del banco; no otorga permisos digitales por sí sola.'}</p>}{!cargandoSubtipos && subtipos.length === 0 && <p className="text-xs text-amber-700 mt-1">No existen segmentos activos en el catálogo.</p>}
+                {errores.segmento && <p className="text-xs text-red-600 mt-1">{errores.segmento}</p>}
               </div>
             </div>
 
@@ -258,7 +272,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
                       setFormData({ ...formData, telefono: e.target.value });
                       setErrores((prev) => ({ ...prev, telefono: '' }));
                     }}
-                    placeholder="+593 99 123 4567"
+                    placeholder="Ej. 0987654321 o +593987654321"
                     className={`mt-2 ${errores.telefono ? 'border-red-400' : ''}`}
                   />
                 </>
@@ -282,7 +296,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
             <div className="flex gap-4 mt-6">
               <button
                 type="button"
-                onClick={() => navigate('clientes')}
+                onClick={() => navigate('clientes-naturales')}
                 disabled={guardando}
                 className="px-6 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 disabled:opacity-50"
               >

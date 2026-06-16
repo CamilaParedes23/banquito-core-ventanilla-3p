@@ -27,7 +27,7 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
       case 'IMPUESTO': return 'bg-orange-600';
       case 'OPERATIVA': return 'bg-gray-600';
       case 'ACTIVO': return 'bg-blue-600';
-      case 'GASTO': return 'bg-red-600';
+      case 'GASTO': return 'bg-violet-600';
       default: return 'bg-gray-600';
     }
   };
@@ -37,6 +37,12 @@ export default function CuentasInstitucionalesList({ navigate }: CuentasInstituc
       <div className="mb-8">
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Cuentas Contables</h1>
         <p className="text-gray-600">Plan de cuentas contables del sistema</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
+        <div className="rounded-xl border border-blue-100 bg-blue-50 p-4"><p className="font-bold text-[#062A66]">¿Qué representa?</p><p className="text-sm text-blue-900 mt-1">Son cuentas internas del banco para clasificar activos, pasivos, ingresos, gastos e impuestos; no son cuentas de clientes.</p></div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="font-bold text-amber-900">Uso operativo</p><p className="text-sm text-amber-900 mt-1">Cada asiento contable utiliza estas cuentas para mantener trazabilidad y cuadre de débitos y créditos.</p></div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="font-bold text-emerald-900">Control</p><p className="text-sm text-emerald-900 mt-1">El plan debe administrarse bajo gobierno contable; un cajero no debería modificarlo libremente.</p></div>
       </div>
 
       {error && (

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Badge } from '../ui/badge';
 import { CuentaService } from '../../services/cuentaService';
+import { CatalogoService } from '../../services/catalogoService';
+import { formatCurrency, humanizeCode, statusLabel } from '../../utils/formatters';
 import type { CuentaResponse } from '../../services/cuentaService';
 
 interface CuentasListProps {
@@ -24,6 +26,17 @@ export default function CuentasList({ navigate }: CuentasListProps) {
   const [busqueda, setBusqueda] = useState('');
   const [pagina, setPagina] = useState(1);
   const [porPagina, setPorPagina] = useState(10);
+  const [subtypeNames, setSubtypeNames] = useState<Record<string,string>>({});
+  const [branchNames, setBranchNames] = useState<Record<string,string>>({});
+
+  useEffect(() => {
+    Promise.all([CatalogoService.obtenerSubtiposCuenta(), CatalogoService.obtenerSucursales()])
+      .then(([subtypes, branches]) => {
+        setSubtypeNames(Object.fromEntries(subtypes.map(i=>[i.code,i.name||i.description||humanizeCode(i.code)])));
+        setBranchNames(Object.fromEntries(branches.map(i=>[i.code,[i.name,i.city].filter(Boolean).join(' · ')])));
+      })
+      .catch(()=>{ setSubtypeNames({}); setBranchNames({}); });
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -52,6 +65,12 @@ export default function CuentasList({ navigate }: CuentasListProps) {
       <div className="mb-8">
         <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Cuentas</h1>
         <p className="text-gray-600">Gestión de cuentas bancarias</p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs uppercase tracking-wide text-gray-500">Cuentas registradas</p><p className="text-2xl font-bold text-[#062A66] mt-1">{cuentas.length}</p></div>
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs uppercase tracking-wide text-gray-500">Cuentas activas</p><p className="text-2xl font-bold text-emerald-700 mt-1">{cuentas.filter(c=>c.status==='ACTIVA').length}</p></div>
+        <div className="rounded-xl border bg-white p-4"><p className="text-xs uppercase tracking-wide text-gray-500">Saldo disponible consolidado</p><p className="text-2xl font-bold text-[#062A66] mt-1">{formatCurrency(cuentas.reduce((sum,c)=>sum+Number(c.availableBalance||0),0))}</p></div>
       </div>
 
       {error && (
@@ -103,6 +122,8 @@ export default function CuentasList({ navigate }: CuentasListProps) {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
                 <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Número de Cuenta</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Producto / titular</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Sucursal de apertura</th>
                 <th className="text-left py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Estado</th>
                 <th className="text-right py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Saldo Contable</th>
                 <th className="text-right py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Saldo Disponible</th>
@@ -112,11 +133,11 @@ export default function CuentasList({ navigate }: CuentasListProps) {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="text-center py-10 text-gray-400 text-sm">Cargando cuentas...</td>
+                  <td colSpan={7} className="text-center py-10 text-gray-400 text-sm">Cargando cuentas...</td>
                 </tr>
               ) : cuentasPagina.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="text-center py-10 text-gray-400 text-sm">No se encontraron cuentas</td>
+                  <td colSpan={7} className="text-center py-10 text-gray-400 text-sm">No se encontraron cuentas</td>
                 </tr>
               ) : (
                 cuentasPagina.map((cuenta) => (
@@ -129,15 +150,23 @@ export default function CuentasList({ navigate }: CuentasListProps) {
                       {cuenta.accountNumber}
                     </td>
                     <td className="py-3 px-4 text-sm">
+                      <p className="font-semibold text-gray-800">{cuenta.operationalAlias || subtypeNames[cuenta.subtypeCode] || 'Cuenta bancaria'}</p>
+                      <p className="text-xs text-gray-500">{cuenta.holderName} · {humanizeCode(cuenta.accountPurpose || 'GENERAL')}</p>
+                    </td>
+                    <td className="py-3 px-4 text-sm text-gray-700">
+                      <p className="font-medium">{branchNames[cuenta.branchCode] || 'Sucursal no disponible'}</p>
+                      <p className="text-xs text-gray-500">Código {cuenta.branchCode}</p>
+                    </td>
+                    <td className="py-3 px-4 text-sm">
                       <Badge className={estadoColor[String(cuenta.status)] || 'bg-gray-400'}>
-                        {String(cuenta.status)}
+                        {statusLabel(cuenta.status)}
                       </Badge>
                     </td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-800 text-right">
-                      ${Number(cuenta.accountingBalance).toFixed(2)}
+                      {formatCurrency(cuenta.accountingBalance)}
                     </td>
                     <td className="py-3 px-4 text-sm font-semibold text-green-700 text-right">
-                      ${Number(cuenta.availableBalance).toFixed(2)}
+                      {formatCurrency(cuenta.availableBalance)}
                     </td>
                     <td className="py-3 px-4 text-sm">
                       <span className="text-[#0D1B4B] hover:underline font-medium">Ver detalle</span>

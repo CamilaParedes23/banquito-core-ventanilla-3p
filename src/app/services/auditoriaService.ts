@@ -1,44 +1,59 @@
 import { get } from './apiClient';
 
 export interface AuditoriaEventoResponse {
-  id: number;
-  correlationId: string;
-  userUuid: string;
-  modulo: string;
-  accion: string;
-  entidad: string;
-  entidadId: string;
-  resultado: string;
-  canalOrigen: string;
-  fechaEvento: string;
-  detalleJson: string;
+  id: number | string;
+  correlationId?: string;
+  userUuid?: string;
+  modulo?: string;
+  accion?: string;
+  entidad?: string;
+  entidadId?: string;
+  resultado?: string;
+  canalOrigen?: string;
+  fechaEvento?: string;
+  detalleJson?: string;
 }
 
 export interface AuditoriaEventoListResponse {
-  total: number;
-  page: number;
-  size: number;
-  totalPages: number;
-  events: AuditoriaEventoResponse[];
+  total?: number;
+  page?: number;
+  size?: number;
+  totalPages?: number;
+  events?: AuditoriaEventoResponse[];
+  content?: AuditoriaEventoResponse[];
 }
 
 export interface MetricsResponse {
-  totalClientes: number;
-  totalCuentas: number;
-  saldoTotal: number;
-  totalEventosAuditoria: number;
-  sesionesActivas: number;
-  bloqueosFraudeHoy: number;
-  overridesPendientes: number;
+  totalBranches: number;
+  activeBranches: number;
+  totalHolidays: number;
+  activeHolidays: number;
+  totalParameters: number;
+  activeParameters: number;
+  totalOperationalWindows: number;
+  activeOperationalWindows: number;
+  totalFinancialInstitutions: number;
+  activeFinancialInstitutions: number;
+  totalAccountSubtypes: number;
+  activeAccountSubtypes: number;
+  totalTransactionSubtypes: number;
+  activeTransactionSubtypes: number;
+  totalCoreUsers: number;
+  activeCoreUsers: number;
+  totalAuditEvents: number;
+  pendingOutboxEvents: number;
 }
 
+
 export const AuditoriaService = {
-  listarEventos: (fechaDesde?: string, fechaHasta?: string, entidad?: string, resultado?: string) =>
-    get<AuditoriaEventoListResponse>('/admin/audit/events', { fechaDesde, fechaHasta, entidad, resultado }),
+  listarEventos: (params: Record<string, unknown> = {}) =>
+    get<AuditoriaEventoListResponse>('/admin/audit/events', params),
 
-  listarRecientes: () =>
-    get<AuditoriaEventoResponse[]>('/admin/audit/events/recent'),
+  listarRecientes: (limit = 8) =>
+    get<AuditoriaEventoResponse[]>('/admin/audit/events/recent', { limit }),
 
-  obtenerMetricas: () =>
-    get<MetricsResponse>('/admin/metrics'),
+  obtenerEvento: (id: string | number) =>
+    get<AuditoriaEventoResponse>(`/admin/audit/events/${id}`),
+
+  obtenerMetricas: () => get<MetricsResponse>('/admin/metrics'),
 };

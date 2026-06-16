@@ -6,6 +6,8 @@ import { Label } from '../ui/label';
 import { AuditoriaService } from '../../services/auditoriaService';
 import type { AuditoriaEventoResponse, AuditoriaEventoListResponse } from '../../services/auditoriaService';
 import { UsuarioCoreService } from '../../services/usuarioCoreService';
+import { auditActionLabel, auditChannelLabel, auditEntityLabel, auditResultLabel } from '../../utils/auditLabels';
+import { statusClass } from '../../utils/formatters';
 
 const ITEMS_POR_PAGINA = 15;
 
@@ -148,7 +150,7 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                 <option value="INSTITUCIONES">INSTITUCIONES FINANCIERAS</option>
                 <option value="SUBTIPOS_CUENTA">SUBTIPOS DE CUENTA</option>
                 <option value="SUBTIPOS_TRANSACCION">SUBTIPOS DE TRANSACCIÓN</option>
-                <option value="USUARIOS_CORE">USUARIOS CORE</option>
+                <option value="USUARIOS_CORE">USUARIOS INTERNOS</option>
               </select>
             </div>
             <div>
@@ -223,8 +225,8 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                         <td className="py-3 px-3">
                           {new Date(evento.fechaEvento).toLocaleString('es-EC')}
                         </td>
-                        <td className="py-3 px-3">{evento.accion}</td>
-                        <td className="py-3 px-3">{evento.entidad}</td>
+                        <td className="py-3 px-3 font-medium text-slate-700">{auditActionLabel(evento.accion)}</td>
+                        <td className="py-3 px-3">{auditEntityLabel(evento.entidad)}</td>
                         {filtros.modulo === 'USUARIOS_CORE' && (
                           <td className="py-3 px-3">
                             {rolPorId[evento.entidadId]
@@ -234,11 +236,11 @@ export default function AuditoriaBitacora({ navigate }: AuditoriaBitacoraProps) 
                           </td>
                         )}
                         <td className="py-3 px-3">
-                          <Badge className={evento.resultado === 'OK' ? 'bg-green-600' : 'bg-red-600'}>
-                            {evento.resultado === 'OK' ? 'EXITOSO' : evento.resultado === 'ERROR' ? 'FALLIDO' : 'RECHAZADO'}
+                          <Badge className={statusClass(evento.resultado)}>
+                            {auditResultLabel(evento.resultado)}
                           </Badge>
                         </td>
-                        <td className="py-3 px-3">{evento.modulo}</td>
+                        <td className="py-3 px-3">{auditChannelLabel(evento.canalOrigen || evento.modulo)}</td>
                       </tr>
                     ))
                   )}

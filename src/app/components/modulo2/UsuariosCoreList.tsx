@@ -1,349 +1,47 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { UsuarioCoreService } from '../../services/usuarioCoreService';
+import { Copy, KeyRound, Plus, Search, ShieldCheck, UserCog, Users, UserCheck, UserX } from 'lucide-react';
 import { IdentityService } from '../../services/identityService';
-import type { UsuarioIdentidadResponse, BranchResponse } from '../../services/usuarioCoreService';
+import { UsuarioCoreService, UsuarioCoreResponse } from '../../services/usuarioCoreService';
+import type { UserDetailResponse, RoleResponse } from '../../services/identityService';
+import type { BranchResponse } from '../../services/usuarioCoreService';
+import { humanizeCode, statusClass, statusLabel } from '../../utils/formatters';
+import { parseApiError } from '../../utils/apiErrors';
 
-interface UsuariosCoreListProps {
-  navigate: (screen: string) => void;
+interface Props { navigate: (screen: string, id?: string) => void; }
+type NewUser={username:string;email:string;telefonoMovil:string;temporaryPassword:string;fullName:string;branchCode:string;roleCode:string;position:string};
+const emptyUser:NewUser={username:'',email:'',telefonoMovil:'',temporaryPassword:'',fullName:'',branchCode:'',roleCode:'',position:''};
+const isActive=(s?:string)=>['ACTIVE','ACTIVO','ACTIVA'].includes(String(s||'').toUpperCase());
+
+export default function UsuariosCoreList({}:Props){
+  const [usuarios,setUsuarios]=useState<UserDetailResponse[]>([]); const [profiles,setProfiles]=useState<Record<string,UsuarioCoreResponse>>({});
+  const [roles,setRoles]=useState<RoleResponse[]>([]); const [sucursales,setSucursales]=useState<BranchResponse[]>([]); const [query,setQuery]=useState('');
+  const [loading,setLoading]=useState(true); const [pageError,setPageError]=useState<string|null>(null); const [pageMessage,setPageMessage]=useState<string|null>(null);
+  const [open,setOpen]=useState(false); const [saving,setSaving]=useState(false); const [modalError,setModalError]=useState<string|null>(null); const [modalSuccess,setModalSuccess]=useState<string|null>(null); const [form,setForm]=useState<NewUser>(emptyUser);
+  const [statusUser,setStatusUser]=useState<UserDetailResponse|null>(null);
+
+  const load=async()=>{setLoading(true);setPageError(null);try{const [identityResponse,coreResponse,roleData,branches]=await Promise.all([IdentityService.listarUsuarios({actorType:'EMPLEADO',page:0,size:200}),UsuarioCoreService.listar({page:0,size:200}).catch(()=>({total:0,page:0,size:200,totalPages:0,users:[]})),IdentityService.listarRoles().catch(()=>[]),UsuarioCoreService.listarSucursales('ACTIVA').catch(()=>[])]);setUsuarios(identityResponse.users||[]);setProfiles(Object.fromEntries((coreResponse.users||[]).map(p=>[p.identityUuid,p])));setRoles(roleData||[]);setSucursales(branches||[]);}catch(err:any){const parsed=parseApiError(err,'No fue posible cargar los usuarios internos.');setPageError(parsed.message)}finally{setLoading(false)}};
+  useEffect(()=>{load()},[]);
+  const filtrados=useMemo(()=>{const q=query.trim().toLowerCase();if(!q)return usuarios;return usuarios.filter(u=>{const p=profiles[u.userUuid];return [u.username,u.email,u.actorType,p?.fullName,p?.position,p?.branchCode,...(u.roles||[])].some(v=>String(v||'').toLowerCase().includes(q))})},[usuarios,profiles,query]);
+  const generatePassword=()=>{const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';const bytes=new Uint32Array(14);crypto.getRandomValues(bytes);setForm(c=>({...c,temporaryPassword:Array.from(bytes,n=>chars[n%chars.length]).join('')}))};
+  const openCreate=()=>{setForm(emptyUser);setModalError(null);setModalSuccess(null);setOpen(true);generatePassword()};
+  const create=async()=>{setModalError(null);setModalSuccess(null);if(!form.username.trim()||!form.email.trim()||!form.temporaryPassword||!form.fullName.trim()||!form.branchCode||!form.roleCode){setModalError('Complete todos los campos obligatorios marcados con *.');return}if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)){setModalError('Ingrese un correo institucional válido.');return}if(form.telefonoMovil&&!/^\+?[0-9]{7,15}$/.test(form.telefonoMovil)){setModalError('El teléfono debe contener entre 7 y 15 dígitos, opcionalmente precedidos por +.');return}if(form.temporaryPassword.length<8){setModalError('La contraseña temporal debe tener al menos 8 caracteres.');return}setSaving(true);let identityUuid:string|undefined;try{const identity=await IdentityService.crearUsuario({username:form.username.trim(),email:form.email.trim(),telefonoMovil:form.telefonoMovil.trim()||undefined,password:form.temporaryPassword,actorType:'EMPLEADO',requirePasswordChange:true,roleCodes:[form.roleCode],status:'ACTIVE'});identityUuid=identity.userUuid;await UsuarioCoreService.crear({identityUuid,branchCode:form.branchCode,fullName:form.fullName.trim(),position:form.position.trim()||undefined,status:'ACTIVE'});setModalSuccess('Usuario y perfil operativo creados. Copie la contraseña temporal y entréguela por un canal seguro. El envío automático de activación requiere el orquestador Identity + Notification pendiente.');await load();}catch(err:any){const parsed=parseApiError(err,'No fue posible crear el usuario.');setModalError(identityUuid?`La identidad ${identityUuid} fue creada, pero falló el perfil en Core Admin. No repita el alta. ${parsed.message}`:parsed.message)}finally{setSaving(false)}};
+  const changeStatus=async()=>{if(!statusUser)return;const next=isActive(statusUser.status)?'INACTIVE':'ACTIVE';try{await IdentityService.cambiarEstado(statusUser.userUuid,next);setStatusUser(null);setPageMessage(`Estado de ${statusUser.username} actualizado.`);await load()}catch(err:any){setPageError(parseApiError(err,'No fue posible actualizar el estado.').message);setStatusUser(null)}};
+  const active=usuarios.filter(u=>isActive(u.status)).length;
+
+  return <div className="p-4 md:p-8 bg-[#F5F7FA] min-h-full">
+    <div className="flex flex-wrap justify-between gap-4 mb-6"><div><p className="text-sm uppercase tracking-widest text-[#D4A62A] font-bold">Seguridad e identidad</p><h1 className="text-3xl font-bold text-[#041E4D] mt-1">Usuarios internos</h1><p className="text-gray-600 mt-1">Credenciales de Identity y perfiles operativos del Core Admin.</p></div><button onClick={openCreate} className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#062A66] text-white rounded-xl font-bold"><Plus className="w-4 h-4"/>Nuevo usuario</button></div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5"><Metric icon={Users} label="Usuarios internos" value={usuarios.length}/><Metric icon={UserCheck} label="Activos" value={active}/><Metric icon={UserX} label="Otros estados" value={usuarios.length-active}/></div>
+    {pageError&&<div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-xl text-red-800">{pageError}</div>}{pageMessage&&<div className="mb-4 p-4 bg-green-50 border border-green-200 rounded-xl text-green-800">{pageMessage}</div>}
+    <Card><CardHeader><div className="flex flex-wrap justify-between gap-3 items-center"><CardTitle className="text-[#062A66] flex items-center gap-2"><UserCog className="w-5 h-5"/>Directorio operativo</CardTitle><div className="relative w-full sm:w-80"><Search className="absolute left-3 top-3 w-4 h-4 text-gray-400"/><Input className="pl-9" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar usuario, nombre, sucursal o rol"/></div></div></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full min-w-[1150px]"><thead><tr className="border-b bg-slate-50"><th className="text-left p-3">Usuario</th><th className="text-left p-3">Perfil operativo</th><th className="text-left p-3">Correo</th><th className="text-left p-3">Roles</th><th className="text-left p-3">Estado</th><th className="text-left p-3">Último ingreso</th><th className="text-left p-3">Acción</th></tr></thead><tbody>{loading?<tr><td colSpan={7} className="p-10 text-center text-gray-500">Cargando usuarios...</td></tr>:filtrados.length===0?<tr><td colSpan={7} className="p-10 text-center text-gray-500">No se encontraron usuarios internos.</td></tr>:filtrados.map(u=>{const p=profiles[u.userUuid];return <tr key={u.userUuid} className="border-b hover:bg-blue-50/30"><td className="p-3"><p className="font-bold text-[#041E4D]">{u.username}</p><p className="text-xs text-gray-500">{humanizeCode(u.actorType)}</p></td><td className="p-3 text-sm"><p className="font-semibold">{p?.fullName||'Perfil Core pendiente'}</p><p className="text-xs text-slate-500">{p?.position||'Sin cargo'} · {p?.branchCode||'Sin sucursal'}</p></td><td className="p-3 text-sm">{u.email}</td><td className="p-3"><div className="flex flex-wrap gap-1">{(u.roles||[]).map(r=><Badge key={r} variant="outline">{humanizeCode(r)}</Badge>)}</div></td><td className="p-3"><Badge className={statusClass(u.status)}>{statusLabel(u.status)}</Badge></td><td className="p-3 text-sm">{u.lastLogin?new Date(u.lastLogin).toLocaleString('es-EC'):'Sin registro'}</td><td className="p-3"><button onClick={()=>setStatusUser(u)} className="px-3 py-1.5 border rounded-lg text-sm font-semibold">Cambiar estado</button></td></tr>})}</tbody></table></div></CardContent></Card>
+
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Crear usuario interno</DialogTitle><DialogDescription>El proceso actual crea primero la identidad y después el perfil operativo. El backend todavía no dispone de un onboarding atómico con compensación.</DialogDescription></DialogHeader>{modalError&&<div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">{modalError}</div>}{modalSuccess&&<div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-800">{modalSuccess}</div>}<div className="grid md:grid-cols-2 gap-4 py-3"><Field label="Usuario *" value={form.username} placeholder="Ej. cajero.norte" onChange={v=>setForm({...form,username:v})}/><Field label="Correo institucional *" value={form.email} placeholder="nombre@banquito.ec" onChange={v=>setForm({...form,email:v})}/><Field label="Nombre completo *" value={form.fullName} placeholder="Nombres y apellidos" onChange={v=>setForm({...form,fullName:v})}/><Field label="Teléfono" value={form.telefonoMovil} placeholder="+593987654321" onChange={v=>setForm({...form,telefonoMovil:v})}/><Field label="Cargo" value={form.position} placeholder="Ej. Cajero de ventanilla" onChange={v=>setForm({...form,position:v})}/><div><Label>Sucursal *</Label><select className="w-full mt-2 px-3 py-2 border rounded-lg" value={form.branchCode} onChange={e=>setForm({...form,branchCode:e.target.value})}><option value="">Seleccione</option>{sucursales.map(s=><option key={s.code} value={s.code}>{s.name}{s.city?` · ${s.city}`:''}</option>)}</select></div><div><Label>Rol *</Label><select className="w-full mt-2 px-3 py-2 border rounded-lg" value={form.roleCode} onChange={e=>setForm({...form,roleCode:e.target.value})}><option value="">Seleccione</option>{roles.map(r=>{const code=r.code||r.roleCode||'';return <option key={code} value={code}>{r.name||humanizeCode(code)}</option>})}</select></div><div><Label>Contraseña temporal *</Label><div className="flex gap-2 mt-2"><Input type="text" value={form.temporaryPassword} onChange={e=>setForm({...form,temporaryPassword:e.target.value})}/><button onClick={generatePassword} type="button" title="Generar contraseña" className="px-3 border rounded-lg"><KeyRound className="w-4 h-4"/></button><button onClick={()=>navigator.clipboard.writeText(form.temporaryPassword)} type="button" title="Copiar" className="px-3 border rounded-lg"><Copy className="w-4 h-4"/></button></div><p className="text-xs text-gray-500 mt-1">Identity marca la credencial para cambio obligatorio; el endpoint de cambio de contraseña sigue pendiente.</p></div></div><div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex gap-2"><ShieldCheck className="w-5 h-5 shrink-0"/>No envíe contraseñas en texto plano por correo. El flujo definitivo debe usar token de activación de un solo uso y Notification Service desde backend.</div><div className="flex gap-3 mt-4"><button onClick={()=>setOpen(false)} className="flex-1 py-2.5 border rounded-lg">Cerrar</button><button onClick={create} disabled={saving||!!modalSuccess} className="flex-1 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{saving?'Creando...':'Crear usuario'}</button></div></DialogContent></Dialog>
+    <Dialog open={!!statusUser} onOpenChange={open=>!open&&setStatusUser(null)}><DialogContent><DialogHeader><DialogTitle>Confirmar cambio de estado</DialogTitle><DialogDescription>El acceso del usuario se actualizará en Identity.</DialogDescription></DialogHeader>{statusUser&&<div className="rounded-xl bg-slate-50 border p-4"><p className="font-bold">{statusUser.username}</p><p className="text-sm text-slate-600">Estado actual: {statusLabel(statusUser.status)}</p></div>}<div className="flex gap-3"><button onClick={()=>setStatusUser(null)} className="flex-1 py-2.5 border rounded-lg">Cancelar</button><button onClick={changeStatus} className="flex-1 py-2.5 bg-[#062A66] text-white rounded-lg font-bold">Confirmar</button></div></DialogContent></Dialog>
+  </div>;
 }
-
-const ROLES = ['ADMIN_SEGURIDAD', 'CAJERO', 'OPERADOR_CONTABLE'];
-
-export default function UsuariosCoreList({ navigate }: UsuariosCoreListProps) {
-  const [usernameBuscado, setUsernameBuscado] = useState('');
-  const [usuarios, setUsuarios] = useState<UsuarioIdentidadResponse[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showModal, setShowModal] = useState(false);
-  const [creandoUsuario, setCreandoUsuario] = useState(false);
-  const [errorCreacion, setErrorCreacion] = useState<string | null>(null);
-  const [sucursales, setSucursales] = useState<BranchResponse[]>([]);
-  const [cargandoSucursales, setCargandoSucursales] = useState(false);
-
-  const [nuevoUsuario, setNuevoUsuario] = useState({
-    username: '',
-    email: '',
-    telefonoMovil: '',
-    password: '',
-    fullName: '',
-    branchCode: '',
-    roleCodes: ['CAJERO'],
-  });
-
-  useEffect(() => {
-    if (showModal && sucursales.length === 0) {
-      setCargandoSucursales(true);
-      UsuarioCoreService.listarSucursales('ACTIVA')
-        .then(setSucursales)
-        .catch(() => setSucursales([]))
-        .finally(() => setCargandoSucursales(false));
-    }
-  }, [showModal, sucursales.length]);
-
-  const handleBuscar = async () => {
-    if (!usernameBuscado.trim()) {
-      setUsuarios([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const user = await UsuarioCoreService.obtenerPorUsername(usernameBuscado.trim());
-      setUsuarios([user]);
-    } catch (err: any) {
-      if (err?.status === 404) {
-        setError('Usuario no encontrado.');
-      } else {
-        setError('Error al consultar el usuario.');
-      }
-      setUsuarios([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCrearUsuario = async () => {
-    if (!nuevoUsuario.username || !nuevoUsuario.email || !nuevoUsuario.password || !nuevoUsuario.fullName) {
-      setErrorCreacion('Todos los campos son obligatorios');
-      return;
-    }
-
-    if (nuevoUsuario.password.length < 8) {
-      setErrorCreacion('El password debe tener al menos 8 caracteres');
-      return;
-    }
-
-    if (nuevoUsuario.telefonoMovil && !/^\+?[0-9]{7,15}$/.test(nuevoUsuario.telefonoMovil)) {
-      setErrorCreacion('El teléfono debe tener entre 7 y 15 dígitos (opcionalmente con + al inicio)');
-      return;
-    }
-
-    setCreandoUsuario(true);
-    setErrorCreacion(null);
-
-    try {
-      // Paso 1: Crear usuario en identity-access-service
-      const identityUser = await IdentityService.crearUsuario({
-        username: nuevoUsuario.username,
-        email: nuevoUsuario.email,
-        telefonoMovil: nuevoUsuario.telefonoMovil || undefined,
-        password: nuevoUsuario.password,
-        actorType: 'EMPLEADO',
-        roleCodes: nuevoUsuario.roleCodes,
-        status: 'ACTIVE',
-      });
-
-      // Paso 2: Crear usuario en core-admin-service
-      await UsuarioCoreService.crear({
-        identityUuid: identityUser.userUuid,
-        branchCode: nuevoUsuario.branchCode,
-        fullName: nuevoUsuario.fullName,
-        status: 'ACTIVE',
-      });
-
-      // Resetear formulario y cerrar
-      setNuevoUsuario({
-        username: '',
-        email: '',
-        telefonoMovil: '',
-        password: '',
-        fullName: '',
-        branchCode: '',
-        roleCodes: ['CAJERO'],
-      });
-      setShowModal(false);
-    } catch (err: any) {
-      setErrorCreacion(err?.message || 'Error al crear usuario');
-    } finally {
-      setCreandoUsuario(false);
-    }
-  };
-
-  return (
-    <div className="p-8 bg-[#F5F7FA] min-h-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold text-[#0D1B4B] mb-2">Usuarios Core</h1>
-        <p className="text-gray-600">Gestión de usuarios internos del sistema</p>
-      </div>
-
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
-          ⚠️ {error}
-        </div>
-      )}
-
-      {/* Buscador */}
-      <Card className="mb-6">
-        <CardContent className="pt-6">
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="flex-1 min-w-[200px]">
-              <Label>Buscar por Username</Label>
-              <Input
-                value={usernameBuscado}
-                onChange={(e) => setUsernameBuscado(e.target.value)}
-                placeholder="Ej: admin, cajero01..."
-                className="mt-2"
-                onKeyDown={(e) => e.key === 'Enter' && handleBuscar()}
-              />
-            </div>
-            <button
-              onClick={handleBuscar}
-              disabled={loading}
-              className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
-            >
-              {loading ? 'Buscando...' : 'Buscar'}
-            </button>
-            <button
-              onClick={() => {
-                setNuevoUsuario({
-                  username: '',
-                  email: '',
-                  telefonoMovil: '',
-                  password: '',
-                  fullName: '',
-                  branchCode: '',
-                  roleCodes: ['CAJERO'],
-                });
-                setShowModal(true);
-              }}
-              className="px-6 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] transition-colors text-sm"
-            >
-              Nuevo Usuario
-            </button>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Modal Crear Usuario */}
-      <Dialog open={showModal} onOpenChange={setShowModal}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-[#0D1B4B]">Nuevo Usuario</DialogTitle>
-            <DialogDescription className="text-gray-500">
-              Complete los datos para registrar un nuevo usuario en el sistema.
-            </DialogDescription>
-          </DialogHeader>
-          {errorCreacion && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-300 rounded-lg text-sm text-red-800">
-              ⚠️ {errorCreacion}
-            </div>
-          )}
-          <div className="space-y-4 py-4">
-            <div>
-              <Label>Username *</Label>
-              <Input
-                value={nuevoUsuario.username}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, username: e.target.value })}
-                placeholder="Ej: cajero01"
-                className="mt-2"
-              />
-            </div>
-            <div>
-              <Label>Email *</Label>
-              <Input
-                type="email"
-                value={nuevoUsuario.email}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, email: e.target.value })}
-                placeholder="Ej: cajero01@banquito.com"
-                className="mt-2"
-              />
-            </div>
-            <div>
-              <Label>Teléfono Móvil</Label>
-              <Input
-                value={nuevoUsuario.telefonoMovil}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, telefonoMovil: e.target.value })}
-                placeholder="Ej: +593991234567"
-                className="mt-2"
-              />
-            </div>
-            <div>
-              <Label>Password *</Label>
-              <Input
-                type="password"
-                value={nuevoUsuario.password}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })}
-                placeholder="Mínimo 8 caracteres"
-                className="mt-2"
-              />
-            </div>
-            <div>
-              <Label>Nombre Completo *</Label>
-              <Input
-                value={nuevoUsuario.fullName}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, fullName: e.target.value })}
-                placeholder="Ej: Juan Pérez"
-                className="mt-2"
-              />
-            </div>
-            <div>
-              <Label>Sucursal *</Label>
-              <select
-                value={nuevoUsuario.branchCode}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, branchCode: e.target.value })}
-                className="w-full mt-2 px-3 py-2 border rounded-lg"
-                disabled={cargandoSucursales}
-              >
-                <option value="">Seleccione una sucursal</option>
-                {sucursales.map((sucursal) => (
-                  <option key={sucursal.code} value={sucursal.code}>
-                    {sucursal.name} ({sucursal.city}) - {sucursal.code}
-                  </option>
-                ))}
-              </select>
-              {cargandoSucursales && <span className="text-xs text-gray-500 mt-1">Cargando sucursales...</span>}
-            </div>
-            <div>
-              <Label>Rol de Seguridad</Label>
-              <select
-                value={nuevoUsuario.roleCodes[0]}
-                onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, roleCodes: [e.target.value] })}
-                className="w-full mt-2 px-3 py-2 border rounded-lg"
-              >
-                {ROLES.map((rol) => (
-                  <option key={rol} value={rol}>{rol}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="flex gap-4">
-            <button
-              onClick={() => setShowModal(false)}
-              className="flex-1 px-4 py-2 bg-gray-300 rounded-lg hover:bg-gray-400"
-              disabled={creandoUsuario}
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={handleCrearUsuario}
-              disabled={creandoUsuario}
-              className="flex-1 px-4 py-2 bg-[#0D1B4B] text-white rounded-lg hover:bg-[#1a2d6b] disabled:opacity-50"
-            >
-              {creandoUsuario ? 'Creando...' : 'Crear Usuario'}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Resultados */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-[#0D1B4B]">Resultados de Búsqueda</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b">
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Username</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Email</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Tipo Actor</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Estado</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Roles</th>
-                  <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Último Login</th>
-                </tr>
-              </thead>
-              <tbody>
-                {usuarios.length === 0 && !loading && (
-                  <tr>
-                    <td colSpan={6} className="text-center py-6 text-gray-400">
-                      Ingrese un username y presione Buscar (ej: admin)
-                    </td>
-                  </tr>
-                )}
-                {usuarios.map((u) => (
-                  <tr key={u.userUuid} className="border-b hover:bg-gray-50">
-                    <td className="py-3 px-4 text-sm font-mono font-medium">{u.username}</td>
-                    <td className="py-3 px-4 text-sm">{u.email}</td>
-                    <td className="py-3 px-4 text-sm">
-                      <Badge variant="outline" className="text-xs">{u.actorType}</Badge>
-                    </td>
-                    <td className="py-3 px-4 text-sm">
-                      <Badge className={u.status === 'ACTIVO' ? 'bg-green-600' : 'bg-red-600'}>
-                        {u.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-sm">
-                      {u.roles.map((rol, idx) => (
-                        <Badge key={idx} variant="outline" className="text-xs mr-1">{rol}</Badge>
-                      ))}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-gray-600">
-                      {u.lastLogin ? new Date(u.lastLogin).toLocaleString('es-EC') : 'Nunca'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-
-    </div>
-  );
-}
+function Field({label,value,placeholder,onChange}:{label:string;value:string;placeholder?:string;onChange:(v:string)=>void}){return <div><Label>{label}</Label><Input className="mt-2" value={value} placeholder={placeholder} onChange={e=>onChange(e.target.value)}/></div>}
+function Metric({icon:Icon,label,value}:{icon:any;label:string;value:number}){return <Card className="border-slate-200"><CardContent className="p-4 flex items-center gap-3"><div className="w-10 h-10 rounded-lg bg-blue-50 text-[#062A66] flex items-center justify-center"><Icon className="w-5 h-5"/></div><div><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-bold text-[#062A66]">{value.toLocaleString('es-EC')}</p></div></CardContent></Card>}

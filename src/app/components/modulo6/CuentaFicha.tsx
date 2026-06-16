@@ -10,6 +10,8 @@ import { CuentaService } from '../../services/cuentaService';
 import { TransaccionService } from '../../services/transaccionService';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { SucursalService } from '../../services/sucursalService';
+import { CatalogoService } from '../../services/catalogoService';
+import { formatCurrency, formatDateTime, humanizeCode, statusClass, statusLabel } from '../../utils/formatters';
 import type { CuentaResponse, SaldoResponse, CambioEstadoData, BloqueoData } from '../../services/cuentaService';
 import type { MovimientoCuentaResponse } from '../../services/transaccionService';
 import type { ClienteDetalleResponse } from '../../services/clienteService';
@@ -22,7 +24,7 @@ interface CuentaFichaProps {
 }
 
 export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps) {
-  const { hasRole, user } = useAuth();
+  const { hasRole } = useAuth();
   const [cuenta, setCuenta] = useState<CuentaResponse | null>(null);
   const [saldo, setSaldo] = useState<SaldoResponse | null>(null);
   const [movimientos, setMovimientos] = useState<MovimientoCuentaResponse[]>([]);
@@ -33,6 +35,10 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
   const [sucursal, setSucursal] = useState<SucursalResponse | null>(null);
   const [showEstadoModal, setShowEstadoModal] = useState(false);
   const [showBloqueoModal, setShowBloqueoModal] = useState(false);
+  const [showConfigModal, setShowConfigModal] = useState(false);
+  const [subtypeNames, setSubtypeNames] = useState<Record<string,string>>({});
+  const [purposeOptions, setPurposeOptions] = useState<string[]>([]);
+  const [configForm, setConfigForm] = useState({ operationalAlias: '', accountPurpose: '', favoritePaymentAccount: false, massPaymentMainAccount: false });
   const [estadoFormData, setEstadoFormData] = useState({
     status: '' as 'ACTIVA' | 'INACTIVA' | 'BLOQUEADA' | 'SUSPENDIDA',
     reason: '',
@@ -65,8 +71,12 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     Promise.all([
       CuentaService.obtenerPorNumero(numeroCuenta),
       CuentaService.obtenerSaldo(numeroCuenta),
+      CatalogoService.obtenerSubtiposCuenta().catch(() => []),
+      CuentaService.listarTodas().catch(() => []),
     ])
-      .then(([cuentaData, saldoData]) => {
+      .then(([cuentaData, saldoData, subtypes, allAccounts]) => {
+        setSubtypeNames(Object.fromEntries(subtypes.map((item) => [item.code, item.name || item.description || humanizeCode(item.code)])));
+        setPurposeOptions(Array.from(new Set([cuentaData.accountPurpose, ...allAccounts.map((item) => item.accountPurpose)].filter(Boolean))));
         setCuenta(cuentaData);
         setSaldo(saldoData);
         cargarMovimientos(numeroCuenta);
@@ -201,6 +211,26 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
     }
   };
 
+  const abrirConfiguracion = () => {
+    setConfigForm({
+      operationalAlias: cuenta.operationalAlias || '',
+      accountPurpose: cuenta.accountPurpose || '',
+      favoritePaymentAccount: Boolean(cuenta.favoritePaymentAccount),
+      massPaymentMainAccount: Boolean(cuenta.massPaymentMainAccount),
+    });
+    setFormErrores({});
+    setShowConfigModal(true);
+  };
+
+  const guardarConfiguracion = async () => {
+    setSubmitting(true); setFormErrores({});
+    try {
+      const updated = await CuentaService.actualizarConfiguracionPagos(cuenta.accountNumber, configForm);
+      setCuenta(updated); setShowConfigModal(false);
+    } catch (err: any) { setFormErrores({ general: err?.message || 'No fue posible actualizar la configuración de pagos.' }); }
+    finally { setSubmitting(false); }
+  };
+
   return (
     <div className="p-8 bg-[#F5F7FA] min-h-full">
       <div className="mb-8">
@@ -212,12 +242,10 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-2xl text-[#0D1B4B]">Cuenta {cuenta.accountNumber}</CardTitle>
-              <p className="text-gray-600 mt-1">Cliente: {cliente ? getNombreCompleto(cliente) : 'Cargando...'} | Sucursal: {sucursal?.name || 'Cargando...'}</p>
+              <CardTitle className="text-2xl text-[#0D1B4B]">{cuenta.operationalAlias || subtypeNames[cuenta.subtypeCode] || 'Cuenta bancaria'}</CardTitle>
+              <p className="text-gray-600 mt-1">N.º {cuenta.accountNumber} · {subtypeNames[cuenta.subtypeCode] || humanizeCode(cuenta.subtypeCode)} · {sucursal?.name || humanizeCode(cuenta.branchCode)}</p><p className="text-sm text-gray-500 mt-1">Titular: {cliente ? getNombreCompleto(cliente) : cuenta.holderName}</p>
             </div>
-            <Badge className={cuenta.status === 'ACTIVE' ? 'bg-green-600' : 'bg-orange-600'}>
-              {cuenta.status}
-            </Badge>
+            <Badge className={statusClass(cuenta.status)}>{statusLabel(cuenta.status)}</Badge>
           </div>
         </CardHeader>
       </Card>
@@ -226,13 +254,13 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
         <Card>
           <CardContent className="pt-6">
             <p className="text-sm text-gray-600 mb-2">Saldo Contable</p>
-            <p className="text-3xl font-bold text-[#0D1B4B]">${saldoContable.toFixed(2)}</p>
+            <p className="text-3xl font-bold text-[#0D1B4B]">{formatCurrency(saldoContable)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-6">
             <p className="text-sm text-gray-600 mb-2">Total Bloqueado</p>
-            <p className="text-3xl font-bold text-orange-600">${totalBloqueado.toFixed(2)}</p>
+            <p className="text-3xl font-bold text-orange-600">{formatCurrency(totalBloqueado)}</p>
           </CardContent>
         </Card>
         <Card>
@@ -250,7 +278,7 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
                 }}
               />
             </div>
-            <p className="text-3xl font-bold text-green-600">${saldoDisponible.toFixed(2)}</p>
+            <p className="text-3xl font-bold text-green-600">{formatCurrency(saldoDisponible)}</p>
           </CardContent>
         </Card>
       </div>
@@ -267,7 +295,9 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
               <CardTitle className="text-[#0D1B4B]">Información de la Cuenta</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-2 gap-6 mb-6">
+              <div className="grid md:grid-cols-2 gap-6 mb-6">
+                <div><p className="text-sm text-gray-600 mb-1">Producto</p><p className="font-medium">{subtypeNames[cuenta.subtypeCode] || humanizeCode(cuenta.subtypeCode)}</p></div>
+                <div><p className="text-sm text-gray-600 mb-1">Propósito</p><p className="font-medium">{humanizeCode(cuenta.accountPurpose || 'GENERAL')}</p></div>
                 <div>
                   <p className="text-sm text-gray-600 mb-1">Cuenta Favorita Pagos</p>
                   <p className="font-medium">{cuenta.favoritePaymentAccount ? 'Sí' : 'No'}</p>
@@ -277,7 +307,8 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
                   <p className="font-medium">{cuenta.massPaymentMainAccount ? 'Sí' : 'No'}</p>
                 </div>
               </div>
-              <div className="flex gap-4">
+              <div className="flex flex-wrap gap-4">
+                {hasRole(['SUPERVISOR_AGENCIA','ADMIN_CORE']) && <button onClick={abrirConfiguracion} className="px-6 py-2 bg-[#062A66] text-white rounded-lg hover:bg-[#041E4D]">Configurar cuenta</button>}
                 <button onClick={handleAbrirEstadoModal} className="px-6 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
                   Cambiar Estado
                 </button>
@@ -317,20 +348,20 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
                       {movimientos.map((mov) => (
                         <tr key={mov.transactionUuid} className="border-b hover:bg-gray-50">
                           <td className="py-3 px-4 text-sm">
-                            {new Date(mov.timestamp).toLocaleString('es-EC')}
+                            {formatDateTime(mov.timestamp)}
                           </td>
                           <td className="py-3 px-4 text-sm">
                             <span className={mov.movementType === 'DEBIT' ? 'text-red-600 font-medium' : 'text-green-600 font-medium'}>
-                              {mov.movementType}
+                              {mov.movementType === 'DEBIT' ? 'Débito' : 'Crédito'}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-sm font-medium">
-                            ${Number(mov.amount).toFixed(2)}
+                            {formatCurrency(mov.amount)}
                           </td>
                           <td className="py-3 px-4 text-sm">
-                            ${Number(mov.resultingAccountingBalance).toFixed(2)}
+                            {formatCurrency(mov.resultingAccountingBalance)}
                           </td>
-                          <td className="py-3 px-4 text-sm text-gray-600">{mov.subtypeCode}</td>
+                          <td className="py-3 px-4 text-sm text-gray-600">{humanizeCode(mov.subtypeCode)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -341,6 +372,20 @@ export default function CuentaFicha({ navigate, numeroCuenta }: CuentaFichaProps
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={showConfigModal} onOpenChange={setShowConfigModal}>
+        <DialogContent>
+          <DialogHeader><DialogTitle className="text-[#0D1B4B]">Configuración operativa de la cuenta</DialogTitle><DialogDescription>Defina alias, propósito y uso para pagos. Estas opciones no conceden permisos de usuario.</DialogDescription></DialogHeader>
+          <div className="space-y-4 py-4">
+            <div><Label>Alias operativo</Label><Input className="mt-2" value={configForm.operationalAlias} onChange={(e)=>setConfigForm({...configForm,operationalAlias:e.target.value})}/></div>
+            <div><Label>Propósito</Label><select className="w-full mt-2 px-3 py-2 border rounded-lg" value={configForm.accountPurpose} onChange={(e)=>setConfigForm({...configForm,accountPurpose:e.target.value})}><option value="">Sin propósito específico</option>{purposeOptions.map((purpose)=><option key={purpose} value={purpose}>{humanizeCode(purpose)}</option>)}</select><p className="text-xs text-gray-500 mt-1">Las opciones provienen de propósitos ya registrados por el Core; falta un catálogo administrativo específico.</p></div>
+            <label className="flex gap-3 items-center p-3 border rounded-lg"><input type="checkbox" checked={configForm.favoritePaymentAccount} onChange={(e)=>setConfigForm({...configForm,favoritePaymentAccount:e.target.checked})}/><span><strong>Cuenta favorita para pagos</strong><br/><small className="text-gray-500">Usada como preferencia operativa, especialmente en integraciones.</small></span></label>
+            <label className="flex gap-3 items-center p-3 border rounded-lg"><input type="checkbox" checked={configForm.massPaymentMainAccount} onChange={(e)=>setConfigForm({...configForm,massPaymentMainAccount:e.target.checked})}/><span><strong>Cuenta matriz de pagos masivos</strong><br/><small className="text-gray-500">Cuenta de cargo principal para el Switch, cuando el servicio está habilitado.</small></span></label>
+            {formErrores.general && <p className="text-sm text-red-600">{formErrores.general}</p>}
+          </div>
+          <DialogFooter><button onClick={()=>setShowConfigModal(false)} className="px-4 py-2 bg-gray-200 rounded-lg">Cancelar</button><button onClick={guardarConfiguracion} disabled={submitting} className="px-4 py-2 bg-[#062A66] text-white rounded-lg disabled:opacity-50">{submitting?'Guardando...':'Guardar'}</button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal de Cambiar Estado */}
       <Dialog open={showEstadoModal} onOpenChange={setShowEstadoModal}>
