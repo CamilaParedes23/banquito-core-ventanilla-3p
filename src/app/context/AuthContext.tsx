@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, useEffect, useMemo, useState, ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { config } from '../config/env';
 import { AuthService } from '../services/authService';
 import { SessionService, StoredSession } from '../services/sessionService';
@@ -72,6 +72,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   });
   const [isInitializing, setIsInitializing] = useState(true);
   const [sessionWarning, setSessionWarning] = useState(false);
+  const renewalPromiseRef = useRef<Promise<boolean> | null>(null);
 
   const clearSession = useCallback(() => {
     SessionService.clear();
@@ -152,33 +153,43 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [clearSession, persistSession, validateInternalAccess]);
 
-  const renewSession = useCallback(async (): Promise<boolean> => {
-    const current = SessionService.load();
-    if (!current?.refreshToken) return false;
-    try {
-      const refreshed = await AuthService.refresh(current.refreshToken);
-      const temporary = SessionService.save({
-        ...current,
-        accessToken: refreshed.accessToken,
-        refreshToken: refreshed.refreshToken || current.refreshToken,
-        sessionUuid: refreshed.sessionUuid || current.sessionUuid,
-        expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn || config.sessionFallbackSeconds,
-      });
-      setSession(temporary);
-      const me = await AuthService.me();
-      validateInternalAccess(me.actorType, me.roles || []);
-      persistSession({
-        token: refreshed.accessToken,
-        refreshToken: refreshed.refreshToken || current.refreshToken,
-        sessionUuid: refreshed.sessionUuid || current.sessionUuid,
-        expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn,
-        me,
-      });
-      return true;
-    } catch {
-      clearSession();
-      return false;
-    }
+  const renewSession = useCallback((): Promise<boolean> => {
+    if (renewalPromiseRef.current) return renewalPromiseRef.current;
+
+    const renewal = (async () => {
+      const current = SessionService.load();
+      if (!current?.refreshToken) return false;
+      try {
+        const refreshed = await AuthService.refresh(current.refreshToken);
+        const temporary = SessionService.save({
+          ...current,
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || current.refreshToken,
+          sessionUuid: refreshed.sessionUuid || current.sessionUuid,
+          expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn || config.sessionFallbackSeconds,
+        });
+        setSession(temporary);
+        const me = await AuthService.me();
+        validateInternalAccess(me.actorType, me.roles || []);
+        persistSession({
+          token: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || current.refreshToken,
+          sessionUuid: refreshed.sessionUuid || current.sessionUuid,
+          expiresInSeconds: refreshed.expiresInSeconds || refreshed.expiresIn,
+          me,
+        });
+        return true;
+      } catch {
+        clearSession();
+        return false;
+      }
+    })();
+
+    renewalPromiseRef.current = renewal;
+    renewal.finally(() => {
+      if (renewalPromiseRef.current === renewal) renewalPromiseRef.current = null;
+    });
+    return renewal;
   }, [clearSession, persistSession, validateInternalAccess]);
 
   const logout = useCallback(async () => {

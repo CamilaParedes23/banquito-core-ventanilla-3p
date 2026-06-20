@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
 interface RequestOptions {
   idempotencyKey?: string;
   contentType?: string;
@@ -92,8 +95,19 @@ function withParams(path: string, params?: Record<string, unknown>): string {
   return query ? `${path}?${query}` : path;
 }
 
-export const get = <T>(path: string, params?: Record<string, unknown>, options?: RequestOptions) =>
-  request<T>('GET', withParams(path, params), undefined, options);
+export const get = <T>(path: string, params?: Record<string, unknown>, options?: RequestOptions): Promise<T> => {
+  const resolvedPath = withParams(path, params);
+  if (options) return request<T>('GET', resolvedPath, undefined, options);
+
+  const requestKey = `${SessionService.token() || 'anonymous'}:${resolvedPath}`;
+  const existing = inFlightGetRequests.get(requestKey);
+  if (existing) return existing as Promise<T>;
+
+  const pending = request<T>('GET', resolvedPath)
+    .finally(() => inFlightGetRequests.delete(requestKey));
+  inFlightGetRequests.set(requestKey, pending);
+  return pending;
+};
 export const post = <T>(path: string, body?: unknown, options?: RequestOptions) =>
   request<T>('POST', path, body, options);
 export const put = <T>(path: string, body?: unknown, options?: RequestOptions) =>

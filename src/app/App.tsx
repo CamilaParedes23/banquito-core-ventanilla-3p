@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine, ArrowUpFromLine, BookOpen, Building2, CalendarDays, ChevronDown,
   ChevronRight, CreditCard, FileSearch, Landmark, LayoutDashboard, Menu, Search,
@@ -27,6 +27,7 @@ import CuentaFicha from './components/modulo6/CuentaFicha';
 import CuentaAperturaForm from './components/modulo6/CuentaAperturaForm';
 import TransaccionConsulta from './components/modulo8/TransaccionConsulta';
 import CuentasInstitucionalesList from './components/modulo9/CuentasInstitucionalesList';
+import JournalEntriesPanel from './components/modulo9/JournalEntriesPanel';
 import FeriadosCalendario from './components/modulo10/FeriadosCalendario';
 import ParametrosList from './components/modulo11/ParametrosList';
 import AuditoriaBitacora from './components/modulo12/AuditoriaBitacora';
@@ -58,6 +59,7 @@ const menuItems: MenuItem[] = [
   { key: 'feriados', label: 'Feriados y calendario', section: 'ADMINISTRACIÓN', roles: ['ADMIN_CORE'], icon: CalendarDays },
 
   { key: 'contabilidad', label: 'Jornada y balance', section: 'CONTABILIDAD', roles: ['ADMIN_CORE', 'OPERADOR_CONTABLE'], icon: Landmark },
+  { key: 'asientos-contables', label: 'Asientos contables', section: 'CONTABILIDAD', roles: ['ADMIN_CORE', 'OPERADOR_CONTABLE'], icon: BookOpen },
   { key: 'cuentas-institucionales', label: 'Plan de cuentas', section: 'CONTABILIDAD', roles: ['ADMIN_CORE', 'OPERADOR_CONTABLE', 'AUDITOR'], icon: Landmark },
 
   { key: 'auditoria', label: 'Bitácora de eventos', section: 'AUDITORÍA', roles: ['ADMIN_CORE', 'AUDITOR'], icon: ShieldCheck },
@@ -71,24 +73,69 @@ const sections = [
   { label: 'AUDITORÍA', icon: ShieldCheck },
 ];
 
+const detailScreenRoles: Record<string, UiRole[]> = {
+  'cliente-ficha': ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'],
+  'cliente-natural-nuevo': ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'],
+  'cliente-juridico-nuevo': ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'],
+  'cuenta-ficha': ['CAJERO', 'SUPERVISOR_AGENCIA', 'ADMIN_CORE'],
+  'cuenta-nueva': ['SUPERVISOR_AGENCIA', 'ADMIN_CORE'],
+};
+
+const initialExpandedSections: Record<string, boolean> = {
+  VENTANILLA: true,
+  'CLIENTES Y CUENTAS': true,
+  ADMINISTRACIÓN: false,
+  CONTABILIDAD: false,
+  AUDITORÍA: false,
+};
+
 function AppContent() {
   const { user, isAuthenticated, isInitializing, hasRole, sessionWarning, renewSession, logout } = useAuth();
   const [screen, setScreen] = useState('dashboard');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ VENTANILLA: true, 'CLIENTES Y CUENTAS': true, ADMINISTRACIÓN: false, CONTABILIDAD: false, AUDITORÍA: false });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(initialExpandedSections);
+  const previousSubjectRef = useRef<string | null>(null);
 
-  const allowedItems = useMemo(() => menuItems.filter((item) => hasRole(item.roles)), [user]);
+  const allowedItems = useMemo(() => menuItems.filter((item) => hasRole(item.roles)), [user, hasRole]);
 
-  const navigate = (target: string, id?: string) => {
+  const canAccessScreen = useCallback((target: string) => {
     const definition = menuItems.find((item) => item.key === target);
-    const detailScreen = ['cliente-ficha','cliente-natural-nuevo','cliente-juridico-nuevo','cuenta-ficha','cuenta-nueva'].includes(target);
-    if (definition && !hasRole(definition.roles)) {
-      setScreen('dashboard');
+    if (definition) return hasRole(definition.roles);
+    const detailRoles = detailScreenRoles[target];
+    return Boolean(detailRoles && hasRole(detailRoles));
+  }, [hasRole]);
+
+  const resetNavigation = useCallback(() => {
+    setScreen('dashboard');
+    setSelectedId(null);
+    setMenuOpen(false);
+    setExpanded(initialExpandedSections);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      previousSubjectRef.current = null;
+      resetNavigation();
       return;
     }
-    if (!definition && !detailScreen) {
-      setScreen('dashboard');
+
+    const currentSubject = user?.subject || user?.username || null;
+    if (previousSubjectRef.current !== currentSubject) {
+      resetNavigation();
+      previousSubjectRef.current = currentSubject;
+    }
+  }, [isAuthenticated, user?.subject, user?.username, resetNavigation]);
+
+  useEffect(() => {
+    if (isAuthenticated && !canAccessScreen(screen)) {
+      resetNavigation();
+    }
+  }, [isAuthenticated, screen, user?.uiRoles, canAccessScreen, resetNavigation]);
+
+  const navigate = (target: string, id?: string) => {
+    if (!canAccessScreen(target)) {
+      resetNavigation();
       return;
     }
     setScreen(target);
@@ -100,7 +147,10 @@ function AppContent() {
   if (!isAuthenticated) return <Login />;
 
   const renderScreen = () => {
-    switch (screen) {
+    // Defensa en profundidad: una pantalla heredada de otra sesión nunca se monta,
+    // ni siquiera durante el render previo al efecto que restablece la navegación.
+    const effectiveScreen = canAccessScreen(screen) ? screen : 'dashboard';
+    switch (effectiveScreen) {
       case 'dashboard': return <Dashboard navigate={navigate} />;
       case 'clientes-busqueda': return <ClientesBusqueda navigate={navigate} />;
       case 'clientes-naturales': return <ClienteNaturalLista navigate={navigate} />;
@@ -120,6 +170,7 @@ function AppContent() {
       case 'parametros': return <ParametrosList navigate={navigate} />;
       case 'feriados': return <FeriadosCalendario navigate={navigate} />;
       case 'contabilidad': return <ContabilidadPanel />;
+      case 'asientos-contables': return <JournalEntriesPanel />;
       case 'cuentas-institucionales': return <CuentasInstitucionalesList navigate={navigate} />;
       case 'auditoria': return <AuditoriaBitacora navigate={navigate} />;
       default: return <Dashboard navigate={navigate} />;

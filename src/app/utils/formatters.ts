@@ -48,12 +48,14 @@ export const statusClass = (value?: string | null): string => {
     case 'PROCESSED':
     case 'PROCESADA':
     case 'EXITOSO':
+    case 'REGISTRADO':
     case 'OK':
       return 'bg-emerald-100 text-emerald-800 border-emerald-200';
     case 'INACTIVE':
     case 'INACTIVO':
     case 'INACTIVA':
     case 'PENDIENTE':
+    case 'REVERSADO':
       return 'bg-amber-100 text-amber-800 border-amber-200';
     case 'BLOCKED':
     case 'SUSPENDED':

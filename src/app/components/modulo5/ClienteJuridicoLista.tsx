@@ -157,10 +157,16 @@ export default function ClienteJuridicoLista({ navigate }: Props) {
                         <p className="text-xs text-slate-500">{detail?.legalPerson?.tradeName || 'Sin nombre comercial'}</p>
                       </td>
                       <td className="p-3 text-sm">
-                        <p>{detail?.legalPerson?.legalRepresentativeIdentification || 'No disponible'}</p>
-                        <p className="text-xs text-slate-500">Consulte la ficha para ver la relación</p>
+                        <p className="font-medium text-slate-800">
+                          {customer.legalRepresentativeName || detail?.legalPerson?.legalRepresentativeName || 'No disponible'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {customer.legalRepresentativeIdentification || detail?.legalPerson?.legalRepresentativeIdentification || 'Sin identificación'}
+                        </p>
                       </td>
-                      <td className="p-3 text-sm font-medium text-slate-700">{subtypeLabel(detail?.subtypeCode)}</td>
+                      <td className="p-3 text-sm font-medium text-slate-700">
+                        {customer.subtypeName || detail?.subtypeName || subtypeLabel(detail?.subtypeCode)}
+                      </td>
                       <td className="p-3">
                         {customer.massPaymentsEnabled
                           ? <Badge className="bg-blue-100 text-blue-800 border-blue-200">Habilitado</Badge>

@@ -38,6 +38,14 @@ export interface ClienteResponse {
   identificationType: string;
   identification: string;
   displayName: string;
+  tradeName?: string;
+  subtypeCode?: string;
+  subtypeName?: string;
+  email?: string;
+  mobilePhone?: string;
+  legalRepresentativeUuid?: string;
+  legalRepresentativeName?: string;
+  legalRepresentativeIdentification?: string;
   status: string;
   massPaymentsEnabled: boolean;
 }
@@ -54,6 +62,7 @@ export interface ClienteDetalleResponse {
   customerUuid: string;
   identityUuid: string;
   subtypeCode: string;
+  subtypeName?: string;
   customerType: 'NATURAL' | 'JURIDICO';
   identificationType: string;
   identification: string;
@@ -63,8 +72,21 @@ export interface ClienteDetalleResponse {
   status: string;
   massPaymentsEnabled: boolean;
   registrationDate: string;
-  naturalPerson?: { names: string; lastNames: string; birthDate: string; gender: string; nationality: string };
-  legalPerson?: { businessName: string; tradeName: string; incorporationDate: string; economicActivity: string; legalRepresentativeUuid: string; legalRepresentativeIdentification: string };
+  naturalPerson?: { names: string; lastNames: string; birthDate: string; gender?: string; nationality?: string };
+  legalPerson?: { businessName: string; tradeName: string; incorporationDate: string; economicActivity: string; legalRepresentativeUuid: string; legalRepresentativeIdentification: string; legalRepresentativeName?: string };
+}
+
+
+export interface ClienteActualizacionRequest {
+  email: string;
+  mobilePhone: string;
+  address: string;
+  names?: string;
+  lastNames?: string;
+  nationality?: string;
+  businessName?: string;
+  tradeName?: string;
+  economicActivity?: string;
 }
 
 export interface SubtipoClienteResponse {
@@ -100,7 +122,7 @@ export const ClienteService = {
   crearNatural: (data: ClienteNaturalRequest) => post<ClienteDetalleResponse>('/customers/natural-persons', data),
   crearJuridico: (data: ClienteJuridicoRequest) => post<ClienteDetalleResponse>('/customers/legal-persons', data),
   cambiarEstado: (uuid: string, status: string) => patch<ClienteDetalleResponse>(`/customers/${uuid}/status`, { status }),
-  actualizar: (uuid: string, data: Partial<ClienteNaturalRequest | ClienteJuridicoRequest>) => patch<ClienteDetalleResponse>(`/customers/${uuid}`, data),
+  actualizar: (uuid: string, data: ClienteActualizacionRequest) => patch<ClienteDetalleResponse>(`/customers/${uuid}`, data),
   listarSubtipos: (customerType: 'NATURAL' | 'JURIDICO') => get<SubtipoClienteResponse[]>('/customers/subtypes', { customerType }),
   listarRelaciones: (uuid: string, relationshipType?: string) => get<any[]>(`/customers/${uuid}/relationships`, { relationshipType }),
   crearRelacion: (uuid: string, data: Record<string, unknown>) => post<any>(`/customers/${uuid}/relationships`, data),

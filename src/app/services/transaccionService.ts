@@ -29,17 +29,26 @@ export interface TransferenciaP2PRequest {
   correlationId?: string;
 }
 
+export interface ReverseTransactionRequest {
+  reason: string;
+  userCoreUuid: string;
+  correlationId?: string;
+}
+
 export interface MovimientoCuentaResponse {
   transactionUuid: string;
   accountNumber: string;
   subtypeCode: string;
-  movementType: 'DEBIT' | 'CREDIT';
+  subtypeName?: string;
+  movementType: 'DEBITO' | 'CREDITO' | 'DEBIT' | 'CREDIT';
   amount: number;
   resultingAccountingBalance: number;
   resultingAvailableBalance: number;
   status: string;
   channel: string;
-  externalReference: string;
+  externalReference?: string | null;
+  receiptNumber?: string | null;
+  documentReceiptUuid?: string | null;
   accountingDate: string;
   timestamp: string;
 }
@@ -57,8 +66,11 @@ export const TransaccionService = {
   obtenerMovimientosPorCuenta: (numeroCuenta: string) =>
     get<MovimientoCuentaResponse[]>(`/accounts/${numeroCuenta}/transactions`),
 
-  reversarTransaccion: (transactionUuid: string) =>
-    post<MovimientoCuentaResponse>(`/accounts/transactions/${transactionUuid}/reverse`, {}),
+  obtenerPorUuid: (transactionUuid: string) =>
+    get<MovimientoCuentaResponse>(`/accounts/transactions/${encodeURIComponent(transactionUuid)}`),
+
+  reversarTransaccion: (transactionUuid: string, data: ReverseTransactionRequest) =>
+    post<MovimientoCuentaResponse>(`/accounts/transactions/${encodeURIComponent(transactionUuid)}/reverse`, data),
 
 };
 

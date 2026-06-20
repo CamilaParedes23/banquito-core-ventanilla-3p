@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CreditCard, Landmark, Mail, MapPin, Phone, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarDays, CreditCard, Landmark, Mail, MapPin, Phone, ShieldCheck, UserRound } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -29,7 +29,7 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
   const [editOpen, setEditOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'STATUS' | 'MASS' | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ email:'', mobilePhone:'', address:'', names:'', lastNames:'', businessName:'', tradeName:'', economicActivity:'' });
+  const [form, setForm] = useState({ email:'', mobilePhone:'', address:'', names:'', lastNames:'', nationality:'', businessName:'', tradeName:'', economicActivity:'' });
 
   const cargar = async () => {
     if (!clienteId) return;
@@ -55,7 +55,7 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
     if (!cliente) return;
     setForm({
       email: cliente.email||'', mobilePhone: cliente.mobilePhone||'', address: cliente.address||'',
-      names: cliente.naturalPerson?.names||'', lastNames: cliente.naturalPerson?.lastNames||'',
+      names: cliente.naturalPerson?.names||'', lastNames: cliente.naturalPerson?.lastNames||'', nationality: cliente.naturalPerson?.nationality||'',
       businessName: cliente.legalPerson?.businessName||'', tradeName: cliente.legalPerson?.tradeName||'', economicActivity: cliente.legalPerson?.economicActivity||'',
     });
     setEditOpen(true); setMensaje(null);
@@ -66,7 +66,7 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
     setSaving(true); setError(null);
     try {
       const payload:any = { email:form.email.trim(), mobilePhone:form.mobilePhone.trim(), address:form.address.trim() };
-      if (cliente.customerType==='NATURAL') Object.assign(payload,{ names:form.names.trim(), lastNames:form.lastNames.trim() });
+      if (cliente.customerType==='NATURAL') Object.assign(payload,{ names:form.names.trim(), lastNames:form.lastNames.trim(), nationality:form.nationality.trim() });
       else Object.assign(payload,{ businessName:form.businessName.trim(), tradeName:form.tradeName.trim(), economicActivity:form.economicActivity.trim() });
       const updated = await ClienteService.actualizar(cliente.customerUuid,payload);
       setCliente(updated); setEditOpen(false); setMensaje('Datos del cliente actualizados correctamente.');
@@ -105,7 +105,9 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
     <div className="grid lg:grid-cols-4 gap-4 mb-6">
       <Metric icon={CreditCard} label="Cuentas" value={String(cuentas.length)}/>
       <Metric icon={Landmark} label="Saldo disponible total" value={formatCurrency(totalDisponible)}/>
-      <Metric icon={ShieldCheck} label="Pagos masivos" value={cliente.massPaymentsEnabled?'Habilitados':'No habilitados'}/>
+      {natural
+        ? <Metric icon={CalendarDays} label="Cliente desde" value={formatCustomerSince(cliente.registrationDate)}/>
+        : <Metric icon={ShieldCheck} label="Pagos masivos" value={cliente.massPaymentsEnabled?'Habilitados':'No habilitados'}/>}
       <Metric icon={natural?UserRound:Building2} label="Tipo de cliente" value={natural?'Persona natural':'Persona jurídica'}/>
     </div>
 
@@ -119,14 +121,22 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
         {!natural&&<Card><CardHeader><CardTitle className="text-[#062A66]">Relaciones empresariales</CardTitle></CardHeader><CardContent>{relaciones.length?<div className="space-y-3">{relaciones.map((r,i)=><div key={r.relationshipUuid||i} className="p-3 rounded-lg border bg-slate-50"><p className="font-semibold">{r.relatedCustomerName||r.displayName||'Cliente relacionado'}</p><p className="text-sm text-gray-600">{humanizeCode(r.relationshipType||r.type||'RELACION')}</p></div>)}</div>:<p className="text-gray-500">No existen relaciones registradas o el endpoint aún no devuelve detalle.</p>}</CardContent></Card>}
       </div>
       <Card><CardHeader><div className="flex flex-wrap justify-between gap-3"><div><CardTitle className="text-[#062A66]">Productos y cuentas</CardTitle><p className="text-sm text-gray-500 mt-1">Información financiera proveniente del Core.</p></div>{puedeEditar&&<button onClick={()=>navigate('cuenta-nueva',cliente.customerUuid)} className="px-4 py-2 bg-[#D4A62A] text-[#041E4D] rounded-lg font-bold">Abrir cuenta</button>}</div></CardHeader><CardContent>
-        {cuentas.length===0?<div className="py-12 text-center text-gray-500">El cliente no tiene cuentas registradas.</div>:<div className="space-y-3">{cuentas.map(c=><button key={c.accountUuid} onClick={()=>navigate('cuenta-ficha',c.accountNumber)} className="w-full text-left p-4 rounded-xl border hover:border-[#062A66] hover:bg-blue-50/40 transition"><div className="flex flex-wrap justify-between gap-3"><div><p className="font-bold text-[#041E4D]">{c.operationalAlias||cuentaTipos[c.subtypeCode]||'Cuenta bancaria'}</p><p className="text-sm text-gray-600 mt-1">{cuentaTipos[c.subtypeCode]||humanizeCode(c.accountPurpose)||'Producto de depósito'} · {maskAccount(c.accountNumber)}</p><div className="flex flex-wrap gap-2 mt-2">{c.favoritePaymentAccount&&<Badge variant="outline">Favorita</Badge>}{c.massPaymentMainAccount&&<Badge variant="outline">Matriz de pagos</Badge>}<Badge className={statusClass(c.status)}>{statusLabel(c.status)}</Badge></div></div><div className="text-right"><p className="text-xs text-gray-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(c.availableBalance)}</p><p className="text-xs text-gray-500 mt-1">Retenido: {formatCurrency(c.withheldAmount)}</p></div></div></button>)}</div>}
+        {cuentas.length===0?<div className="py-12 text-center text-gray-500">El cliente no tiene cuentas registradas.</div>:<div className="space-y-3">{cuentas.map(c=><button key={c.accountUuid} onClick={()=>navigate('cuenta-ficha',c.accountNumber)} className="w-full text-left p-4 rounded-xl border hover:border-[#062A66] hover:bg-blue-50/40 transition"><div className="flex flex-wrap justify-between gap-3"><div><p className="font-bold text-[#041E4D]">{c.operationalAlias||cuentaTipos[c.subtypeCode]||'Cuenta bancaria'}</p><p className="text-sm text-gray-600 mt-1">{cuentaTipos[c.subtypeCode]||humanizeCode(c.accountPurpose)||'Producto de depósito'} · {maskAccount(c.accountNumber)}</p><div className="flex flex-wrap gap-2 mt-2">{c.favoritePaymentAccount&&<Badge variant="outline">Favorita</Badge>}{c.massPaymentMainAccount&&<Badge variant="outline">Habilitada para pagos masivos</Badge>}<Badge className={statusClass(c.status)}>{statusLabel(c.status)}</Badge></div></div><div className="text-right"><p className="text-xs text-gray-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(c.availableBalance)}</p><p className="text-xs text-gray-500 mt-1">Retenido: {formatCurrency(c.withheldAmount)}</p></div></div></button>)}</div>}
       </CardContent></Card>
     </div>
 
     <Dialog open={Boolean(confirmAction)} onOpenChange={(open)=>!open&&setConfirmAction(null)}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>{confirmAction==='STATUS'?'Confirmar cambio de estado':'Confirmar servicio de pagos masivos'}</DialogTitle><DialogDescription>{confirmAction==='STATUS'?`El cliente cambiará a ${statusLabel(cliente.status==='ACTIVE'||cliente.status==='ACTIVO'?'INACTIVE':'ACTIVE')}. El historial permanecerá disponible para auditoría.`:`Se ${cliente.massPaymentsEnabled?'deshabilitará':'habilitará'} el servicio de pagos masivos para esta empresa. Esta acción no modifica roles ni credenciales.`}</DialogDescription></DialogHeader><div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Revise el impacto antes de continuar. Los cambios administrativos quedan registrados por el Core.</div><div className="flex gap-3 justify-end"><button onClick={()=>setConfirmAction(null)} disabled={saving} className="px-5 py-2.5 border rounded-lg font-semibold">Cancelar</button><button onClick={ejecutarAccionConfirmada} disabled={saving} className="px-5 py-2.5 bg-[#062A66] text-white rounded-lg font-bold disabled:opacity-50">{saving?'Procesando...':'Confirmar'}</button></div></DialogContent></Dialog>
 
-    <Dialog open={editOpen} onOpenChange={setEditOpen}><DialogContent><DialogHeader><DialogTitle>Editar datos del cliente</DialogTitle><DialogDescription>Los identificadores legales no se modifican desde esta pantalla.</DialogDescription></DialogHeader><div className="space-y-4 py-3">{natural?<div className="grid grid-cols-2 gap-3"><Field label="Nombres" value={form.names} onChange={v=>setForm({...form,names:v})}/><Field label="Apellidos" value={form.lastNames} onChange={v=>setForm({...form,lastNames:v})}/></div>:<><Field label="Razón social" value={form.businessName} onChange={v=>setForm({...form,businessName:v})}/><Field label="Nombre comercial" value={form.tradeName} onChange={v=>setForm({...form,tradeName:v})}/><Field label="Actividad económica" value={form.economicActivity} onChange={v=>setForm({...form,economicActivity:v})}/></>}<Field label="Correo" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Teléfono" value={form.mobilePhone} onChange={v=>setForm({...form,mobilePhone:v})}/><Field label="Dirección" value={form.address} onChange={v=>setForm({...form,address:v})}/></div><div className="flex gap-3"><button onClick={()=>setEditOpen(false)} className="flex-1 py-2 border rounded-lg">Cancelar</button><button onClick={guardar} disabled={saving} className="flex-1 py-2 bg-[#062A66] text-white rounded-lg disabled:opacity-50">{saving?'Guardando...':'Guardar cambios'}</button></div></DialogContent></Dialog>
+    <Dialog open={editOpen} onOpenChange={setEditOpen}><DialogContent><DialogHeader><DialogTitle>Editar datos del cliente</DialogTitle><DialogDescription>Los identificadores legales no se modifican desde esta pantalla.</DialogDescription></DialogHeader><div className="space-y-4 py-3">{natural?<><div className="grid grid-cols-2 gap-3"><Field label="Nombres" value={form.names} onChange={v=>setForm({...form,names:v})}/><Field label="Apellidos" value={form.lastNames} onChange={v=>setForm({...form,lastNames:v})}/></div><Field label="Nacionalidad (opcional)" value={form.nationality} onChange={v=>setForm({...form,nationality:v})}/></>:<><Field label="Razón social" value={form.businessName} onChange={v=>setForm({...form,businessName:v})}/><Field label="Nombre comercial" value={form.tradeName} onChange={v=>setForm({...form,tradeName:v})}/><Field label="Actividad económica" value={form.economicActivity} onChange={v=>setForm({...form,economicActivity:v})}/></>}<Field label="Correo" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Teléfono" value={form.mobilePhone} onChange={v=>setForm({...form,mobilePhone:v})}/><Field label="Dirección" value={form.address} onChange={v=>setForm({...form,address:v})}/></div><div className="flex gap-3"><button onClick={()=>setEditOpen(false)} className="flex-1 py-2 border rounded-lg">Cancelar</button><button onClick={guardar} disabled={saving} className="flex-1 py-2 bg-[#062A66] text-white rounded-lg disabled:opacity-50">{saving?'Guardando...':'Guardar cambios'}</button></div></DialogContent></Dialog>
   </div>;
+}
+
+
+function formatCustomerSince(value?: string): string {
+  if (!value) return 'No disponible';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium' }).format(date);
 }
 
 function Metric({icon:Icon,label,value}:{icon:any,label:string,value:string}){return <Card><CardContent className="p-5"><div className="flex gap-3 items-center"><div className="w-10 h-10 rounded-xl bg-blue-50 text-[#062A66] flex items-center justify-center"><Icon className="w-5 h-5"/></div><div><p className="text-xs uppercase tracking-wider text-gray-500">{label}</p><p className="font-bold text-[#041E4D] mt-1">{value}</p></div></div></CardContent></Card>}

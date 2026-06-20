@@ -39,27 +39,40 @@ export default function ClientesBusqueda({ navigate }: Props) {
     if (!value) return;
     setLoading(true); setError(''); setCustomer(null); setAccounts([]); setSelectedAccount(null);
     try {
-      const [accountResult, customerResult] = await Promise.allSettled([
-        CuentaService.obtenerPorNumero(value),
-        ClienteService.obtenerPorIdentificacion(value),
+      const [accountPage, customerPage] = await Promise.all([
+        CuentaService.listarPaginadas({ search: value, page: 0, size: 10 }),
+        ClienteService.listarPaginado({ search: value, page: 0, size: 10 }),
       ]);
 
-      if (accountResult.status === 'fulfilled') {
-        const account = accountResult.value;
-        const detail = await ClienteService.obtenerPorUuid(account.customerUuid);
-        const customerAccounts = await CuentaService.listarPorCliente(account.customerUuid);
-        setCustomer(detail); setAccounts(customerAccounts); setSelectedAccount(account.accountNumber);
+      const exactAccount = (accountPage.accounts || []).find(
+        (account) => account.accountNumber === value,
+      );
+      const exactCustomer = (customerPage.customers || []).find(
+        (item) => item.identification === value,
+      );
+
+      if (exactAccount && exactCustomer
+        && exactAccount.customerUuid !== exactCustomer.customerUuid) {
+        setError(
+          'El dato ingresado coincide con una cuenta y una identificación distintas. '
+          + 'Realice la consulta desde el listado correspondiente.',
+        );
         return;
       }
 
-      if (customerResult.status === 'fulfilled') {
-        const detail = await ClienteService.obtenerPorUuid(customerResult.value.customerUuid);
-        const customerAccounts = await CuentaService.listarPorCliente(detail.customerUuid);
-        setCustomer(detail); setAccounts(customerAccounts);
+      const customerUuid = exactAccount?.customerUuid || exactCustomer?.customerUuid;
+      if (!customerUuid) {
+        setError('No se encontró un cliente ni una cuenta con el dato ingresado.');
         return;
       }
 
-      setError('No se encontró un cliente ni una cuenta con el dato ingresado.');
+      const [detail, customerAccounts] = await Promise.all([
+        ClienteService.obtenerPorUuid(customerUuid),
+        CuentaService.listarPorCliente(customerUuid),
+      ]);
+      setCustomer(detail);
+      setAccounts(customerAccounts);
+      setSelectedAccount(exactAccount?.accountNumber || null);
     } catch (err: any) { setError(err?.message || 'No fue posible completar la búsqueda.'); }
     finally { setLoading(false); }
   };
@@ -75,7 +88,7 @@ export default function ClientesBusqueda({ navigate }: Props) {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <Card className="border-slate-200 xl:col-span-1"><CardHeader><CardTitle className="text-[#062A66] flex items-center gap-2">{customer.customerType === 'JURIDICO' ? <Building2 className="w-5 h-5" /> : <UserRound className="w-5 h-5" />}Titular</CardTitle></CardHeader><CardContent className="space-y-3"><div><p className="text-xs text-slate-500">Nombre o razón social</p><p className="font-bold text-slate-900">{getNombreCompleto(customer)}</p></div><div><p className="text-xs text-slate-500">Identificación</p><p className="font-semibold">{humanizeCode(customer.identificationType)} · {customer.identification}</p></div><div><p className="text-xs text-slate-500">Estado</p><span className={`inline-block px-2 py-1 rounded-full border text-xs mt-1 ${statusClass(customer.status)}`}>{humanizeCode(customer.status)}</span></div><div><p className="text-xs text-slate-500">Contacto</p><p className="text-sm">{customer.email || 'Sin correo registrado'}</p><p className="text-sm">{customer.mobilePhone || 'Sin teléfono registrado'}</p></div><button onClick={() => navigate('cliente-ficha', customer.customerUuid)} className="w-full mt-2 px-4 py-2.5 rounded-lg border border-[#062A66] text-[#062A66] font-bold inline-flex items-center justify-center gap-2"><FileText className="w-4 h-4" />Ver ficha completa</button></CardContent></Card>
 
-          <Card className="border-slate-200 xl:col-span-2"><CardHeader><CardTitle className="text-[#062A66] flex items-center gap-2"><CreditCard className="w-5 h-5" />Cuentas del titular</CardTitle></CardHeader><CardContent>{accounts.length === 0 ? <div className="text-center py-8"><p className="text-slate-500">El cliente no tiene cuentas registradas.</p>{hasRole(['SUPERVISOR_AGENCIA','ADMIN_CORE']) && <button onClick={() => navigate('cuenta-nueva', customer.customerUuid)} className="mt-3 px-4 py-2 bg-[#062A66] text-white rounded-lg font-semibold">Abrir cuenta</button>}</div> : <div className="space-y-3">{accounts.map((account) => <div key={account.accountUuid} className={`rounded-xl border p-4 transition-colors ${selectedAccount === account.accountNumber ? 'border-[#D4A62A] bg-amber-50/30' : 'border-slate-200 bg-white'}`}><div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"><button onClick={() => setSelectedAccount(account.accountNumber)} className="text-left flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-bold text-[#062A66]">{account.operationalAlias || subtypeMap.get(account.subtypeCode) || 'Cuenta bancaria'}</p><span className={`text-xs px-2 py-0.5 rounded-full border ${statusClass(account.status)}`}>{humanizeCode(account.status)}</span>{account.favoritePaymentAccount && <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Favorita</span>}{account.massPaymentMainAccount && <span className="text-xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded-full">Matriz</span>}</div><p className="text-sm text-slate-500 mt-1">{maskAccount(account.accountNumber)} · {subtypeMap.get(account.subtypeCode) || humanizeCode(account.subtypeCode)} · {branchMap.get(account.branchCode) || `Sucursal ${account.branchCode}`}</p></button><div className="text-left lg:text-right"><p className="text-xs text-slate-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(account.availableBalance)}</p></div></div>{canOperate && selectedAccount === account.accountNumber && <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-200"><button onClick={() => navigate('deposito-cajero', customer.customerUuid)} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold inline-flex items-center gap-2"><ArrowDownToLine className="w-4 h-4" />Depósito</button><button onClick={() => navigate('retiro-cajero', customer.customerUuid)} disabled={account.status !== 'ACTIVA'} className="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold inline-flex items-center gap-2 disabled:opacity-40"><ArrowUpFromLine className="w-4 h-4" />Retiro</button><button onClick={() => navigate('cuenta-ficha', account.accountNumber)} className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold inline-flex items-center gap-2"><Eye className="w-4 h-4" />Detalle</button></div>}</div>)}</div>}</CardContent></Card>
+          <Card className="border-slate-200 xl:col-span-2"><CardHeader><CardTitle className="text-[#062A66] flex items-center gap-2"><CreditCard className="w-5 h-5" />Cuentas del titular</CardTitle></CardHeader><CardContent>{accounts.length === 0 ? <div className="text-center py-8"><p className="text-slate-500">El cliente no tiene cuentas registradas.</p>{hasRole(['SUPERVISOR_AGENCIA','ADMIN_CORE']) && <button onClick={() => navigate('cuenta-nueva', customer.customerUuid)} className="mt-3 px-4 py-2 bg-[#062A66] text-white rounded-lg font-semibold">Abrir cuenta</button>}</div> : <div className="space-y-3">{accounts.map((account) => <div key={account.accountUuid} className={`rounded-xl border p-4 transition-colors ${selectedAccount === account.accountNumber ? 'border-[#D4A62A] bg-amber-50/30' : 'border-slate-200 bg-white'}`}><div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"><button onClick={() => setSelectedAccount(account.accountNumber)} className="text-left flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-bold text-[#062A66]">{account.operationalAlias || subtypeMap.get(account.subtypeCode) || 'Cuenta bancaria'}</p><span className={`text-xs px-2 py-0.5 rounded-full border ${statusClass(account.status)}`}>{humanizeCode(account.status)}</span>{account.favoritePaymentAccount && <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">Favorita</span>}{account.massPaymentMainAccount && <span className="text-xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded-full">Pagos masivos</span>}</div><p className="text-sm text-slate-500 mt-1">{maskAccount(account.accountNumber)} · {subtypeMap.get(account.subtypeCode) || humanizeCode(account.subtypeCode)} · {branchMap.get(account.branchCode) || `Sucursal ${account.branchCode}`}</p></button><div className="text-left lg:text-right"><p className="text-xs text-slate-500">Saldo disponible</p><p className="text-xl font-bold text-[#062A66]">{formatCurrency(account.availableBalance)}</p></div></div>{canOperate && selectedAccount === account.accountNumber && <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-200"><button onClick={() => navigate('deposito-cajero', customer.customerUuid)} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold inline-flex items-center gap-2"><ArrowDownToLine className="w-4 h-4" />Depósito</button><button onClick={() => navigate('retiro-cajero', customer.customerUuid)} disabled={account.status !== 'ACTIVA'} className="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold inline-flex items-center gap-2 disabled:opacity-40"><ArrowUpFromLine className="w-4 h-4" />Retiro</button><button onClick={() => navigate('cuenta-ficha', account.accountNumber)} className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-semibold inline-flex items-center gap-2"><Eye className="w-4 h-4" />Detalle</button></div>}</div>)}</div>}</CardContent></Card>
         </div>
       )}
     </div>

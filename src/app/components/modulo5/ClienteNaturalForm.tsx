@@ -17,6 +17,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
     nombres: '',
     apellidos: '',
     fechaNacimiento: '',
+    nacionalidad: '',
     correo: '',
     telefono: '',
     direccion: '',
@@ -93,6 +94,7 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
       names: formData.nombres.trim(),
       lastNames: formData.apellidos.trim(),
       birthDate: formData.fechaNacimiento,
+      nationality: formData.nacionalidad.trim() || undefined,
       email: formData.correo.trim(),
       mobilePhone: formData.telefono.trim(),
       address: formData.direccion.trim(),
@@ -233,19 +235,30 @@ export default function ClienteNaturalForm({ navigate }: ClienteNaturalFormProps
                 </>
               )}
               <div>
-                <Label>Segmento comercial *</Label>
-                <select
-                  value={formData.segmento}
-                  onChange={(e) => setFormData({ ...formData, segmento: e.target.value })}
-                  className="w-full mt-2 px-3 py-2 border rounded-lg"
-                  disabled={cargandoSubtipos}
-                >
-                  <option value="">{cargandoSubtipos ? 'Cargando segmentos...' : 'Seleccione un segmento'}</option>
-                  {subtipos.map((subtipo) => <option key={subtipo.code} value={subtipo.code}>{subtipo.name}</option>)}
-                </select>
-                {formData.segmento && <p className="text-xs text-slate-500 mt-1">{subtipos.find(s=>s.code===formData.segmento)?.description || 'Clasificación comercial utilizada para políticas y productos del banco; no otorga permisos digitales por sí sola.'}</p>}{!cargandoSubtipos && subtipos.length === 0 && <p className="text-xs text-amber-700 mt-1">No existen segmentos activos en el catálogo.</p>}
-                {errores.segmento && <p className="text-xs text-red-600 mt-1">{errores.segmento}</p>}
+                <Label>Nacionalidad (opcional)</Label>
+                <Input
+                  value={formData.nacionalidad}
+                  onChange={(e) => setFormData({ ...formData, nacionalidad: e.target.value })}
+                  placeholder="Ej. Ecuatoriana"
+                  maxLength={80}
+                  className="mt-2"
+                />
               </div>
+            </div>
+
+            <div>
+              <Label>Segmento comercial *</Label>
+              <select
+                value={formData.segmento}
+                onChange={(e) => setFormData({ ...formData, segmento: e.target.value })}
+                className="w-full mt-2 px-3 py-2 border rounded-lg"
+                disabled={cargandoSubtipos}
+              >
+                <option value="">{cargandoSubtipos ? 'Cargando segmentos...' : 'Seleccione un segmento'}</option>
+                {subtipos.map((subtipo) => <option key={subtipo.code} value={subtipo.code}>{subtipo.name}</option>)}
+              </select>
+              {formData.segmento && <p className="text-xs text-slate-500 mt-1">{subtipos.find(s=>s.code===formData.segmento)?.description || 'Clasificación comercial utilizada para políticas y productos del banco; no otorga permisos digitales por sí sola.'}</p>}{!cargandoSubtipos && subtipos.length === 0 && <p className="text-xs text-amber-700 mt-1">No existen segmentos activos en el catálogo.</p>}
+              {errores.segmento && <p className="text-xs text-red-600 mt-1">{errores.segmento}</p>}
             </div>
 
             <div className="grid grid-cols-2 gap-4">

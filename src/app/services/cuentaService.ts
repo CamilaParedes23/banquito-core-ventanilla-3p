@@ -28,6 +28,28 @@ export interface CuentaResponse {
   massPaymentMainAccount: boolean;
   accountPurpose: string;
   operationalAlias: string;
+  overdraftAllowed: boolean;
+  overdraftLimit: number;
+  overdraftAvailable: number;
+}
+
+
+export interface CuentaListResponse {
+  total: number;
+  page: number;
+  size: number;
+  totalPages: number;
+  accounts: CuentaResponse[];
+}
+
+export interface CuentaListParams {
+  status?: string;
+  subtypeCode?: string;
+  branchCode?: string;
+  accountPurpose?: string;
+  search?: string;
+  page?: number;
+  size?: number;
 }
 
 export interface SaldoResponse {
@@ -41,14 +63,35 @@ export interface SaldoResponse {
 export interface CambioEstadoData {
   status: string;
   reason: string;
-  userCoreUuid?: string;
 }
 
 export interface BloqueoData {
   amount: number;
   reason: string;
   orderingAuthority?: string;
-  userCoreUuid?: string;
+  expiresAt?: string;
+}
+
+export interface BloqueoResponse {
+  blockUuid: string;
+  accountNumber: string;
+  blockedAmount: number;
+  status: 'ACTIVO' | 'LIBERADO' | 'REVOCADO' | 'EXPIRADO' | string;
+  reason: string;
+  orderingAuthority?: string;
+  actorUuid?: string;
+  blockedAt: string;
+  expiresAt?: string;
+  releasedAt?: string;
+}
+
+export interface HistorialEstadoCuentaResponse {
+  accountNumber: string;
+  previousStatus: string;
+  newStatus: string;
+  reason: string;
+  actorUuid?: string;
+  changedAt: string;
 }
 
 export interface MovimientoResponse {
@@ -62,6 +105,10 @@ export interface MovimientoResponse {
 }
 
 export const CuentaService = {
+  listarPaginadas: (params: CuentaListParams = {}) =>
+    get<CuentaListResponse>('/accounts', params),
+
+  /** @deprecated Compatibilidad temporal. El frontend operativo no debe utilizar este endpoint. */
   listarTodas: (status?: string) =>
     get<CuentaResponse[]>(status ? `/accounts/all?status=${status}` : '/accounts/all'),
 
@@ -80,15 +127,25 @@ export const CuentaService = {
   cambiarEstado: (numeroCuenta: string, data: CambioEstadoData) =>
     patch<CuentaResponse>(`/accounts/${numeroCuenta}/status`, data),
 
+  listarBloqueos: (numeroCuenta: string, status?: string) =>
+    get<BloqueoResponse[]>(
+      status
+        ? `/accounts/${numeroCuenta}/blocks?status=${encodeURIComponent(status)}`
+        : `/accounts/${numeroCuenta}/blocks`,
+    ),
+
   crearBloqueo: (numeroCuenta: string, data: BloqueoData) =>
-    post<void>(`/accounts/${numeroCuenta}/blocks`, data),
+    post<BloqueoResponse>(`/accounts/${numeroCuenta}/blocks`, data),
 
   liberarBloqueo: (numeroCuenta: string, bloqueoUuid: string) =>
-    patch<void>(`/accounts/${numeroCuenta}/blocks/${bloqueoUuid}/release`, {}),
+    patch<BloqueoResponse>(`/accounts/${numeroCuenta}/blocks/${bloqueoUuid}/release`, {}),
+
+  obtenerHistorialEstados: (numeroCuenta: string) =>
+    get<HistorialEstadoCuentaResponse[]>(`/accounts/${numeroCuenta}/status-history`),
 
   obtenerMovimientos: (numeroCuenta: string) =>
     get<MovimientoResponse[]>(`/accounts/${numeroCuenta}/transactions`),
 
-  actualizarConfiguracionPagos: (numeroCuenta: string, data: { favoritePaymentAccount?: boolean; massPaymentMainAccount?: boolean; accountPurpose?: string; operationalAlias?: string }) =>
+  actualizarConfiguracionPagos: (numeroCuenta: string, data: { favoritePaymentAccount?: boolean; massPaymentMainAccount?: boolean; accountPurpose?: string; operationalAlias?: string; overdraftAllowed?: boolean; overdraftLimit?: number }) =>
     patch<CuentaResponse>(`/accounts/${numeroCuenta}/payment-settings`, data),
 };
