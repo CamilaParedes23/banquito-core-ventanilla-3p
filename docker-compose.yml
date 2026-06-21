@@ -1,0 +1,9 @@
+services:
+  core-banca-ventanilla:
+    image: andrescarrillo2001/banquito-core-ventanilla-fronend:latest
+    container_name: banquito-core-ventanilla-frontend
+    restart: unless-stopped
+    ports:
+      - "81:81"
+    env_file:
+      - .env
