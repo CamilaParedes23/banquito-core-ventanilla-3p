@@ -14,6 +14,6 @@ COPY --from=build /app/dist /usr/share/nginx/html
 COPY docker-entrypoint.d/40-env.sh /docker-entrypoint.d/40-env.sh
 RUN chmod +x /docker-entrypoint.d/40-env.sh
 
-EXPOSE 80
+EXPOSE 3001
 
 CMD ["nginx", "-g", "daemon off;"]
