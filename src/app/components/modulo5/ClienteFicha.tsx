@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CalendarDays, CreditCard, Landmark, Mail, MapPin, Phone, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarDays, CreditCard, KeyRound, Landmark, Mail, MapPin, Phone, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -8,6 +8,8 @@ import { Label } from '../ui/label';
 import { ClienteService, getNombreCompleto } from '../../services/clienteService';
 import { CuentaService } from '../../services/cuentaService';
 import { CatalogoService } from '../../services/catalogoService';
+import { IdentityService } from '../../services/identityService';
+import type { CustomerUserOnboardingResponse } from '../../services/identityService';
 import type { ClienteDetalleResponse } from '../../services/clienteService';
 import type { CuentaResponse } from '../../services/cuentaService';
 import { formatCurrency, humanizeCode, maskAccount, statusClass, statusLabel } from '../../utils/formatters';
@@ -29,7 +31,22 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
   const [editOpen, setEditOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'STATUS' | 'MASS' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [digitalUsers, setDigitalUsers] = useState<CustomerUserOnboardingResponse[]>([]);
+  const [loadingDigital, setLoadingDigital] = useState(false);
+  const [digitalSwitchAccess, setDigitalSwitchAccess] = useState(true);
   const [form, setForm] = useState({ email:'', mobilePhone:'', address:'', names:'', lastNames:'', nationality:'', businessName:'', tradeName:'', economicActivity:'' });
+
+  const cargarAccesoDigital = async (customerUuid: string) => {
+    setLoadingDigital(true);
+    try {
+      const access = await IdentityService.obtenerAccesoCliente(customerUuid);
+      setDigitalUsers(access.users || []);
+    } catch {
+      setDigitalUsers([]);
+    } finally {
+      setLoadingDigital(false);
+    }
+  };
 
   const cargar = async () => {
     if (!clienteId) return;
@@ -43,6 +60,8 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
         CatalogoService.obtenerSubtiposCuenta().catch(()=>[]),
       ]);
       setCliente(detail); setCuentas(accounts || []); setRelaciones(relationships || []);
+      setDigitalSwitchAccess(Boolean(detail.massPaymentsEnabled));
+      void cargarAccesoDigital(detail.customerUuid);
       setSubtipos(Object.fromEntries(customerSubtypes.map(s=>[s.code||s.subtypeCode||'',s.name||s.description||humanizeCode(s.code||s.subtypeCode||'')])));
       setCuentaTipos(Object.fromEntries(accountSubtypes.map(s=>[s.code,s.name||s.description||humanizeCode(s.code)])));
     } catch (err:any) { setError(err?.message || 'No fue posible cargar la ficha del cliente.'); }
@@ -91,6 +110,43 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
     finally { setSaving(false); }
   };
 
+  const usuarioDigitalPrincipal = digitalUsers[0] || null;
+  const tieneAccesoSwitch = usuarioDigitalPrincipal?.roles?.includes('CLIENTE_EMPRESA_PAGOS_MASIVOS') ?? false;
+
+  const habilitarAccesoDigital = async () => {
+    if (!cliente) return;
+    if (!cliente.email?.trim()) { setError('El cliente requiere un correo electrónico para activar acceso digital.'); return; }
+    setSaving(true); setError(null); setMensaje(null);
+    try {
+      const response = await IdentityService.habilitarAccesoCliente({
+        customerUuid: cliente.customerUuid,
+        customerType: cliente.customerType,
+        identification: cliente.identification,
+        displayName: getNombreCompleto(cliente),
+        email: cliente.email,
+        mobilePhone: cliente.mobilePhone,
+        massPaymentsEnabled: Boolean(cliente.massPaymentsEnabled),
+        switchAccessEnabled: !natural ? digitalSwitchAccess : false,
+      });
+      setMensaje(response.message || 'Acceso digital actualizado. Revise Mailpit para el correo de activación.');
+      await cargarAccesoDigital(cliente.customerUuid);
+    } catch (err: any) {
+      setError(err?.message || 'No fue posible habilitar el acceso digital del cliente.');
+    } finally { setSaving(false); }
+  };
+
+  const reenviarActivacionDigital = async () => {
+    if (!cliente || !usuarioDigitalPrincipal) return;
+    setSaving(true); setError(null); setMensaje(null);
+    try {
+      const response = await IdentityService.reenviarActivacionCliente(usuarioDigitalPrincipal.userUuid);
+      setMensaje(response.message || 'Correo de activación reenviado.');
+      await cargarAccesoDigital(cliente.customerUuid);
+    } catch (err: any) {
+      setError(err?.message || 'No fue posible reenviar la activación.');
+    } finally { setSaving(false); }
+  };
+
   if (loading) return <div className="p-8 min-h-full bg-[#F5F7FA] flex items-center justify-center text-gray-500">Cargando ficha del cliente...</div>;
   if (error && !cliente) return <div className="p-8 min-h-full bg-[#F5F7FA]"><div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-800">{error}</div><button onClick={()=>navigate('clientes-busqueda')} className="mt-4 px-4 py-2 bg-[#062A66] text-white rounded-lg">Volver</button></div>;
   if (!cliente) return null;
@@ -118,6 +174,51 @@ export default function ClienteFicha({ navigate, clienteId }: ClienteFichaProps)
           {natural?<><Info label="Nombres" value={cliente.naturalPerson?.names}/><Info label="Apellidos" value={cliente.naturalPerson?.lastNames}/><Info label="Fecha de nacimiento" value={cliente.naturalPerson?.birthDate}/><Info label="Nacionalidad" value={cliente.naturalPerson?.nationality}/></>:<><Info label="Razón social" value={cliente.legalPerson?.businessName}/><Info label="Nombre comercial" value={cliente.legalPerson?.tradeName}/><Info label="Actividad económica" value={cliente.legalPerson?.economicActivity}/><Info label="Fecha de constitución" value={cliente.legalPerson?.incorporationDate}/></>}
           {puedeEditar&&<div className="pt-3 flex flex-wrap gap-2"><button onClick={abrirEdicion} className="px-4 py-2 rounded-lg bg-[#062A66] text-white font-semibold">Editar datos</button><button onClick={()=>setConfirmAction('STATUS')} className="px-4 py-2 rounded-lg border border-slate-300 font-semibold">Cambiar estado</button>{!natural&&<button onClick={()=>setConfirmAction('MASS')} className="px-4 py-2 rounded-lg border border-[#D4A62A] text-[#7A5B00] font-semibold">{cliente.massPaymentsEnabled?'Deshabilitar':'Habilitar'} pagos masivos</button>}</div>}
         </CardContent></Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-[#062A66] flex items-center gap-2"><KeyRound className="w-5 h-5"/>Acceso digital</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {loadingDigital ? <p className="text-sm text-gray-500">Consultando estado de acceso...</p> : usuarioDigitalPrincipal ? (
+              <div className="space-y-3">
+                <div className="rounded-xl border bg-slate-50 p-4">
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Usuario</p>
+                  <p className="font-bold text-[#041E4D]">{usuarioDigitalPrincipal.username}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <Badge className={statusClass(usuarioDigitalPrincipal.status)}>{statusLabel(usuarioDigitalPrincipal.status)}</Badge>
+                    {usuarioDigitalPrincipal.roles.map((role) => <Badge key={role} variant="outline">{humanizeCode(role)}</Badge>)}
+                  </div>
+                </div>
+                {usuarioDigitalPrincipal.status === 'PENDIENTE' && (
+                  <button onClick={reenviarActivacionDigital} disabled={saving} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#062A66] text-[#062A66] font-semibold disabled:opacity-50">
+                    <RefreshCw className="w-4 h-4"/> Reenviar activación
+                  </button>
+                )}
+                {!natural && cliente.massPaymentsEnabled && !tieneAccesoSwitch && (
+                  <button onClick={habilitarAccesoDigital} disabled={saving} className="px-4 py-2 rounded-lg bg-[#D4A62A] text-[#041E4D] font-bold disabled:opacity-50">
+                    Habilitar portal de pagos masivos
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-gray-600">Este cliente aún no tiene usuario de Banca Web. Al habilitarlo se enviará un correo de activación por Mailpit.</p>
+                {!natural && (
+                  <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+                    <input type="checkbox" className="mt-1" checked={digitalSwitchAccess} disabled={!cliente.massPaymentsEnabled} onChange={(event)=>setDigitalSwitchAccess(event.target.checked)} />
+                    <span>
+                      Habilitar también portal de pagos masivos.
+                      {!cliente.massPaymentsEnabled && <span className="block text-amber-700">Primero debe habilitar pagos masivos para esta empresa.</span>}
+                    </span>
+                  </label>
+                )}
+                <button onClick={habilitarAccesoDigital} disabled={saving || (!natural && digitalSwitchAccess && !cliente.massPaymentsEnabled)} className="px-4 py-2 rounded-lg bg-[#062A66] text-white font-bold disabled:opacity-50">
+                  {saving ? 'Procesando...' : natural ? 'Habilitar Banca Web' : 'Habilitar acceso empresarial'}
+                </button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
         {!natural&&<Card><CardHeader><CardTitle className="text-[#062A66]">Relaciones empresariales</CardTitle></CardHeader><CardContent>{relaciones.length?<div className="space-y-3">{relaciones.map((r,i)=><div key={r.relationshipUuid||i} className="p-3 rounded-lg border bg-slate-50"><p className="font-semibold">{r.relatedCustomerName||r.displayName||'Cliente relacionado'}</p><p className="text-sm text-gray-600">{humanizeCode(r.relationshipType||r.type||'RELACION')}</p></div>)}</div>:<p className="text-gray-500">No existen relaciones registradas o el endpoint aún no devuelve detalle.</p>}</CardContent></Card>}
       </div>
       <Card><CardHeader><div className="flex flex-wrap justify-between gap-3"><div><CardTitle className="text-[#062A66]">Productos y cuentas</CardTitle><p className="text-sm text-gray-500 mt-1">Información financiera proveniente del Core.</p></div>{puedeEditar&&<button onClick={()=>navigate('cuenta-nueva',cliente.customerUuid)} className="px-4 py-2 bg-[#D4A62A] text-[#041E4D] rounded-lg font-bold">Abrir cuenta</button>}</div></CardHeader><CardContent>
