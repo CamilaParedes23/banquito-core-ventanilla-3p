@@ -22,11 +22,11 @@ jobs:
 
       - name: Build image
         run: |
-          docker build -t andrescarrillo2001/banquito-core-bancaweb-fronend:latest .
+          docker build -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest .
 
       - name: Push image
         run: |
-          docker push andrescarrillo2001/banquito-core-bancaweb-fronend:latest
+          docker push andrescarrillo2001/banquito-core-ventanilla-fronend:latest
 
       - name: Trigger Infra Deploy
         run: |
