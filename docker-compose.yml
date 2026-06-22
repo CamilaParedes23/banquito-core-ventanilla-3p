@@ -1,6 +1,6 @@
 services:
   core-banca-ventanilla:
-    image: andrescarrillo2001/banquito-core-ventanilla-fronend:latest
+    image: andrescarrillo2001/banquito-core-ventanilla-fronend:latest1
     container_name: banquito-core-ventanilla-frontend
     restart: unless-stopped
     ports:

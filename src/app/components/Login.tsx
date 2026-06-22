@@ -27,6 +27,7 @@ import {
   CheckCircle,
   Shield,
 } from '@mui/icons-material';
+import bancoBackground from '@/assets/BANCO2.png';
 
 export default function Login() {
   const { login } = useAuth();
@@ -81,9 +82,7 @@ export default function Login() {
           display: { xs: 'none', md: 'flex' },
           flexDirection: 'column',
           width: '50%',
-          background: `
-            url('/src/assets/BANCO2.png')
-          `,
+          backgroundImage: `url(${bancoBackground})`,
           backgroundSize: 'contain',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',

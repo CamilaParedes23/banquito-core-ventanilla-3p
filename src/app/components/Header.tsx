@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Clock, LogOut, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { humanizeCode } from '../utils/formatters';
+import logo from '@/assets/logo.png';
 
 export default function Header({ onToggleMenu }: { onToggleMenu?: () => void }) {
   const { user, logout } = useAuth();
@@ -18,7 +19,7 @@ export default function Header({ onToggleMenu }: { onToggleMenu?: () => void }) 
     <header className="bg-white border-b border-slate-200 px-4 md:px-6 py-3 flex items-center justify-between shadow-sm z-20">
       <div className="flex items-center gap-3 min-w-0">
         <button onClick={onToggleMenu} className="md:hidden w-10 h-10 rounded-lg border border-slate-200 text-[#062A66]">☰</button>
-        <img src="/src/assets/logo.png" alt="Banco BanQuito" className="h-11 w-auto object-contain" />
+        <img src={logo} alt="Banco BanQuito" className="h-11 w-auto object-contain" />
         <div className="hidden sm:block h-10 w-px bg-slate-200" />
         <div className="min-w-0">
           <h1 className="text-base md:text-lg font-extrabold text-[#062A66] tracking-wide uppercase truncate">Ventanilla y Backoffice</h1>
