@@ -34,7 +34,7 @@ jobs:
             --build-arg VITE_ENABLE_TELLER_IDEMPOTENCY="${{ vars.VITE_ENABLE_TELLER_IDEMPOTENCY }}" \
             --build-arg VITE_ENABLE_ACCOUNT_IDEMPOTENCY="${{ vars.VITE_ENABLE_ACCOUNT_IDEMPOTENCY }}" \
             -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest1 .
-
+# Note: The image tag is hardcoded to 'latest1' for demonstration purposes. Consider using dynamic tags for better versioning.
       - name: Push image
         run: |
           docker push andrescarrillo2001/banquito-core-ventanilla-fronend:latest1
