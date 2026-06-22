@@ -4,5 +4,4 @@ dist
 .github
 .env
 .env.*
-Dockerfile
 npm-debug.log*

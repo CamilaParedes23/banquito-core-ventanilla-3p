@@ -103,6 +103,23 @@ npm run dev
 
 La aplicación estará disponible en: **http://localhost:5173**
 
+### 5. Ejecutar con Docker Compose
+
+El proyecto puede levantarse sin `nginx`, sirviendo el `dist/` con Node.
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+La aplicación estará disponible en: **http://localhost:3001**
+
+Notas:
+
+- La imagen se construye en GitHub Actions al hacer `push` a `main` y luego se publica en Docker Hub.
+- Las variables `VITE_*` se inyectan en el pipeline de CI/CD durante el `docker build`, porque Vite las resuelve en compilacion.
+- En la instancia solo necesitas descargar la imagen nueva y levantar el contenedor.
+
 ---
 
 ## 🔐 Roles y Usuarios de Prueba

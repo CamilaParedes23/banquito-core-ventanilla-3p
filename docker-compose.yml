@@ -4,6 +4,4 @@ services:
     container_name: banquito-core-ventanilla-frontend
     restart: unless-stopped
     ports:
-      - "81:81"
-    env_file:
-      - .env
+      - "3001:3001"

@@ -22,7 +22,18 @@ jobs:
 
       - name: Build image
         run: |
-          docker build -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest .
+          docker build \
+            --build-arg VITE_API_BASE_URL="${{ vars.VITE_API_BASE_URL }}" \
+            --build-arg VITE_APP_NAME="${{ vars.VITE_APP_NAME }}" \
+            --build-arg VITE_APP_SUBTITLE="${{ vars.VITE_APP_SUBTITLE }}" \
+            --build-arg VITE_MOCK_AUTH_ENABLED="${{ vars.VITE_MOCK_AUTH_ENABLED }}" \
+            --build-arg VITE_ENVIRONMENT="${{ vars.VITE_ENVIRONMENT }}" \
+            --build-arg VITE_REQUEST_TIMEOUT_MS="${{ vars.VITE_REQUEST_TIMEOUT_MS }}" \
+            --build-arg VITE_SESSION_WARNING_SECONDS="${{ vars.VITE_SESSION_WARNING_SECONDS }}" \
+            --build-arg VITE_SESSION_FALLBACK_SECONDS="${{ vars.VITE_SESSION_FALLBACK_SECONDS }}" \
+            --build-arg VITE_ENABLE_TELLER_IDEMPOTENCY="${{ vars.VITE_ENABLE_TELLER_IDEMPOTENCY }}" \
+            --build-arg VITE_ENABLE_ACCOUNT_IDEMPOTENCY="${{ vars.VITE_ENABLE_ACCOUNT_IDEMPOTENCY }}" \
+            -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest .
 
       - name: Push image
         run: |
