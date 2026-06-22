@@ -37,7 +37,7 @@ jobs:
 
       - name: Push image
         run: |
-          docker push andrescarrillo2001/banquito-core-ventanilla-fronend:latest
+          docker push andrescarrillo2001/banquito-core-ventanilla-fronend:latest1
 
       - name: Trigger Infra Deploy
         run: |
