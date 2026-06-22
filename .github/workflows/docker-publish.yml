@@ -33,7 +33,7 @@ jobs:
             --build-arg VITE_SESSION_FALLBACK_SECONDS="${{ vars.VITE_SESSION_FALLBACK_SECONDS }}" \
             --build-arg VITE_ENABLE_TELLER_IDEMPOTENCY="${{ vars.VITE_ENABLE_TELLER_IDEMPOTENCY }}" \
             --build-arg VITE_ENABLE_ACCOUNT_IDEMPOTENCY="${{ vars.VITE_ENABLE_ACCOUNT_IDEMPOTENCY }}" \
-            -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest .
+            -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest1 .
 
       - name: Push image
         run: |
