@@ -12,6 +12,7 @@ import type { BranchResponse } from '../../services/usuarioCoreService';
 import { humanizeCode, statusClass, statusLabel } from '../../utils/formatters';
 import { parseApiError } from '../../utils/apiErrors';
 
+
 interface Props { navigate: (screen: string, id?: string) => void; }
 type NewUser={username:string;email:string;telefonoMovil:string;temporaryPassword:string;fullName:string;branchCode:string;roleCode:string;position:string};
 const emptyUser:NewUser={username:'',email:'',telefonoMovil:'',temporaryPassword:'',fullName:'',branchCode:'',roleCode:'',position:''};
