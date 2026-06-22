@@ -33,11 +33,11 @@ jobs:
             --build-arg VITE_SESSION_FALLBACK_SECONDS="${{ vars.VITE_SESSION_FALLBACK_SECONDS }}" \
             --build-arg VITE_ENABLE_TELLER_IDEMPOTENCY="${{ vars.VITE_ENABLE_TELLER_IDEMPOTENCY }}" \
             --build-arg VITE_ENABLE_ACCOUNT_IDEMPOTENCY="${{ vars.VITE_ENABLE_ACCOUNT_IDEMPOTENCY }}" \
-            -t andrescarrillo2001/banquito-core-ventanilla-fronend:latest1 .
+            -t andrescarrillo2001/banquito-core-ventanilla-fronend:prod .
 # Note: The image tag is hardcoded to 'latest1' for demonstration purposes. Consider using dynamic tags for better versioning.
       - name: Push image
         run: |
-          docker push andrescarrillo2001/banquito-core-ventanilla-fronend:latest1
+          docker push andrescarrillo2001/banquito-core-ventanilla-fronend:prod
 
       - name: Trigger Infra Deploy
         run: |
