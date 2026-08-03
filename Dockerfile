@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
-ARG VITE_API_BASE_URL
+ARG VITE_API_BASE_URL=/api/v1
 ARG VITE_APP_NAME
 ARG VITE_APP_SUBTITLE
 ARG VITE_MOCK_AUTH_ENABLED
@@ -29,13 +29,12 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runtime
+FROM nginx:1.27-alpine AS runtime
 WORKDIR /app
 
-RUN npm install -g serve@14.2.4
+RUN apk add --no-cache gettext
 
-COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 
 EXPOSE 3001
-
-CMD ["serve", "-s", "dist", "-l", "3001"]

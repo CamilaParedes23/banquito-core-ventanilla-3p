@@ -1,6 +1,8 @@
 services:
   core-banca-ventanilla:
     build: .
-    image: andrescarrillo2001/banquito-core-ventanilla-fronend:latest1
+    image: andrescarrillo2001/banquito-core-ventanilla-fronend-p3:latest
+    env_file:
+      - .env
     ports:
       - "3001:3001"

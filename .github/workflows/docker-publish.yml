@@ -23,7 +23,7 @@ jobs:
       - name: Build image
         run: |
           docker build \
-            --build-arg VITE_API_BASE_URL="${{ vars.VITE_API_BASE_URL }}" \
+            --build-arg VITE_API_BASE_URL="/api/v1" \
             --build-arg VITE_APP_NAME="${{ vars.VITE_APP_NAME }}" \
             --build-arg VITE_APP_SUBTITLE="${{ vars.VITE_APP_SUBTITLE }}" \
             --build-arg VITE_MOCK_AUTH_ENABLED="${{ vars.VITE_MOCK_AUTH_ENABLED }}" \

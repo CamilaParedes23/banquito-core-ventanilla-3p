@@ -1,0 +1,24 @@
+server {
+  listen 3001;
+  server_name _;
+
+  root /usr/share/nginx/html;
+  index index.html;
+
+  location /api/v1/ {
+    proxy_pass ${API_UPSTREAM_URL};
+    proxy_http_version 1.1;
+    proxy_set_header Host banquito-gateway-42qi1h7a.uc.gateway.dev;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Correlation-Id $http_x_correlation_id;
+    proxy_set_header x-api-key ${API_KEY};
+    proxy_ssl_server_name on;
+    proxy_ssl_name banquito-gateway-42qi1h7a.uc.gateway.dev;
+  }
+
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+}
